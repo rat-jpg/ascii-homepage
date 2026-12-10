@@ -1,0 +1,1300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#06181a">
+<title>Koi pond</title>
+<style>
+  :root {
+    --ink: rgba(244, 238, 226, 0.92);
+    --dim: rgba(244, 238, 226, 0.66);
+    --tile: rgba(5, 8, 14, 0.62);
+    --tile-hover: rgba(10, 14, 24, 0.8);
+    --edge: rgba(244, 238, 226, 0.18);
+    --mono: ui-monospace, "Geist Mono", "SF Mono", Menlo, Consolas, monospace;
+    --serif: "Noto Serif Display", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: #06181a; overflow: hidden; }
+
+  /* layers, back to front: the pond, a soft scrim behind the clock, the UI */
+  #pond, #scrim { position: fixed; left: 0; top: 0; width: 100%; height: 100%; }
+  #pond { z-index: 1; display: block; touch-action: manipulation; }
+  #scrim { z-index: 3; pointer-events: none;
+    background: radial-gradient(ellipse 52% 44% at 50% 46%, rgba(2, 14, 16, 0.50), rgba(2, 14, 16, 0) 100%); }
+  body.night #scrim { background: radial-gradient(ellipse 52% 44% at 50% 46%, rgba(1, 4, 10, 0.55), rgba(1, 4, 10, 0) 100%); }
+  #msg { display: none; position: fixed; z-index: 6; left: 50%; top: 70px; transform: translateX(-50%); width: min(520px, calc(100vw - 32px));
+    padding: 10px 14px; background: rgba(5, 8, 14, 0.85); border: 1px solid var(--edge); color: var(--dim);
+    font: 11px/1.5 var(--mono); letter-spacing: 0.04em; text-align: center; }
+  #msg[hidden] { display: none; }
+  #tune { max-height: calc(100vh - 78px); overflow-y: auto; }
+  #tune select { display: block; width: 100%; margin-top: 8px; padding: 6px 4px; background: rgba(5, 8, 14, 0.9);
+    border: 1px solid var(--edge); color: var(--ink); font: 11px/1.2 var(--mono); }
+  #tune select:focus-visible { outline: 1px solid var(--dim); outline-offset: 2px; }
+  #tune { background: rgba(3, 6, 11, 0.94); }
+
+  /* the UI sits over the scene but lets the pointer through, so the animals still react */
+  #ui { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; pointer-events: none; padding: 24px; }
+
+  #clock { font: 300 clamp(72px, 15vw, 210px)/1 var(--serif); letter-spacing: -0.02em; color: var(--ink);
+    text-shadow: 0 2px 36px rgba(2, 16, 26, 0.75), 0 0 2px rgba(2, 16, 26, 0.5); }
+  #clock small { font-size: 0.22em; letter-spacing: 0.08em; margin-left: 0.25em; color: var(--dim);
+    font-family: var(--mono); text-transform: uppercase; }
+  #date { margin-top: 10px; font: 13px/1 var(--mono); letter-spacing: 0.22em; text-transform: uppercase;
+    color: var(--dim); text-shadow: 0 0 6px rgba(2, 10, 16, 0.95), 0 1px 14px rgba(2, 16, 26, 0.9); }
+
+  #links { display: flex; gap: clamp(18px, 3.2vw, 44px); margin-top: clamp(30px, 7vh, 72px); }
+  .slot { position: relative; pointer-events: auto; }
+  .spot { display: flex; flex-direction: column; align-items: center; gap: 12px; text-decoration: none;
+    pointer-events: auto; outline: none; }
+  button.spot { border: 0; background: none; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; }
+  .tile { position: relative; width: clamp(92px, 9.5vw, 132px); aspect-ratio: 1; display: grid;
+    place-items: center; background: var(--tile); border: 1px solid var(--edge);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    box-shadow: 0 10px 30px rgba(1, 12, 20, 0.45);
+    transition: transform .18s ease, border-color .18s ease, background .18s ease; }
+  /* the site's own icon sits on a light plate, so dark icons (black logos) stay visible on the dark tile */
+  .tile img { width: 54%; height: 54%; padding: 7%; object-fit: contain; image-rendering: auto;
+    border-radius: 22%; background: rgba(244, 238, 226, 0.94); }
+  .spot.empty .tile { border-style: dashed; }
+  .spot.empty .letter { color: var(--dim); font-weight: 300; }
+  .tile .letter { font: 500 clamp(30px, 3.4vw, 46px)/1 var(--mono); color: var(--accent); letter-spacing: -0.04em; }
+  .tile .key { position: absolute; right: 7px; bottom: 5px; font: 10px/1 var(--mono); color: var(--dim); opacity: 0.8; }
+  .tile::before, .tile::after { content: ""; position: absolute; width: 9px; height: 9px;
+    border: 1px solid var(--accent); opacity: 0.85; transition: opacity .18s; }
+  .tile::before { left: -1px; top: -1px; border-right: 0; border-bottom: 0; }
+  .tile::after { right: -1px; bottom: -1px; border-left: 0; border-top: 0; }
+  .name { font: 12px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim);
+    text-shadow: 0 0 6px rgba(2, 10, 16, 0.95), 0 1px 12px rgba(2, 16, 26, 0.9); transition: color .18s; }
+  .spot:hover .tile, .spot:focus-visible .tile { transform: translateY(-4px); border-color: var(--accent);
+    background: var(--tile-hover); }
+  .spot:hover .name, .spot:focus-visible .name { color: var(--ink); }
+
+  /* small "edit" button on each filled tile, shown on hover (always faintly on touch screens) */
+  .edit { position: absolute; top: 6px; right: 6px; z-index: 2; padding: 4px 6px; border: 0;
+    background: rgba(3, 10, 16, 0.6); color: var(--dim); font: 9px/1 var(--mono); letter-spacing: 0.12em;
+    text-transform: uppercase; cursor: pointer; opacity: 0; transition: opacity .15s; }
+  .slot:hover .edit, .edit:focus-visible { opacity: 1; }
+  .edit:hover { color: var(--ink); }
+  @media (hover: none) { .edit { opacity: 0.7; } }
+
+  /* add / edit panel */
+  #editor { position: fixed; inset: 0; z-index: 8; display: grid; place-items: center; padding: 16px;
+    background: rgba(2, 8, 14, 0.5); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+  #editor[hidden] { display: none; }
+  #editor .panel { width: min(380px, 100%); padding: 22px; background: rgba(5, 18, 28, 0.94);
+    border: 1px solid var(--edge); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); color: var(--ink);
+    font: 12px/1.4 var(--mono); }
+  #editor h2 { margin: 0 0 16px; font: 500 11px/1 var(--mono); letter-spacing: 0.18em; text-transform: uppercase;
+    color: var(--dim); }
+  #editor label { display: block; margin-bottom: 14px; font-size: 10px; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--dim); }
+  #editor input { display: block; width: 100%; margin-top: 4px; padding: 8px 0; border: 0;
+    border-bottom: 1px solid var(--edge); background: transparent; color: var(--ink); outline: none;
+    font: 15px/1.2 var(--mono); letter-spacing: 0; text-transform: none; }
+  #editor input:focus { border-bottom-color: #f1e8d8; }
+  #editor .err { min-height: 16px; margin: 0 0 8px; color: #ff9b8a; }
+  #editor .row { display: flex; gap: 6px; align-items: center; }
+  #editor .row button { padding: 9px 12px; border: 1px solid var(--edge); background: transparent;
+    color: var(--ink); font: 11px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; }
+  #editor .row button:hover { background: rgba(244, 238, 226, 0.12); }
+  #editor .row .go { background: rgba(244, 238, 226, 0.16); }
+  #editor .row .spacer { flex: 1; }
+  #editor .reset { margin-top: 14px; padding: 0; border: 0; background: none; color: var(--dim);
+    font: 10px/1 var(--mono); letter-spacing: 0.08em; text-decoration: underline; cursor: pointer; }
+
+  /* scene + theme switcher */
+  #switch { position: fixed; z-index: 5; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex;
+    align-items: center; gap: 2px; padding: 4px; background: var(--tile); border: 1px solid var(--edge);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); opacity: 0.55; transition: opacity .2s;
+    max-width: calc(100vw - 24px); }
+  #switch:hover, #switch:focus-within { opacity: 1; }
+  #switch button { padding: 8px 12px; border: 0; background: transparent; color: var(--dim);
+    font: 11px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; white-space: nowrap; }
+  #switch button:hover { color: var(--ink); }
+  #switch button.on { color: var(--ink); background: rgba(244, 238, 226, 0.12); }
+  #switch .sep { width: 1px; align-self: stretch; margin: 4px 6px; background: var(--edge); }
+  /* tune panel: a gear in the top corner opens sliders for the current scene */
+  #gear { position: fixed; z-index: 7; top: 14px; right: 14px; width: 36px; height: 36px; padding: 0;
+    display: grid; place-items: center; background: var(--tile); border: 1px solid var(--edge); color: var(--dim);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); cursor: pointer; opacity: 0.55;
+    transition: opacity .2s, color .2s; }
+  #gear:hover, #gear:focus-visible, #gear.on { opacity: 1; color: var(--ink); }
+  #gear svg { width: 18px; height: 18px; display: block; }
+  #tune { position: fixed; z-index: 7; top: 58px; right: 14px; width: min(290px, calc(100vw - 28px)); padding: 18px 18px 14px;
+    background: rgba(3, 6, 11, 0.94); border: 1px solid var(--edge); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: var(--ink); font: 12px/1.4 var(--mono); }
+  body.night #tune { background: rgba(3, 6, 11, 0.94); }
+  #tune[hidden] { display: none; }
+  #tune h2 { margin: 0 0 14px; font: 500 11px/1 var(--mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); }
+  #tune .ctl { margin-bottom: 14px; }
+  #tune .top { display: flex; justify-content: space-between; margin-bottom: 7px; font-size: 10px; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--dim); }
+  #tune .top output { color: var(--ink); letter-spacing: 0.06em; }
+  #tune input[type=range] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 18px; margin: 0;
+    background: transparent; cursor: pointer; }
+  #tune input[type=range]::-webkit-slider-runnable-track { height: 3px; background: var(--edge); }
+  #tune input[type=range]::-moz-range-track { height: 3px; background: var(--edge); }
+  #tune input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 18px; margin-top: -7.5px;
+    background: #f1e8d8; border: 0; border-radius: 0; }
+  #tune input[type=range]::-moz-range-thumb { width: 12px; height: 18px; background: #f1e8d8; border: 0; border-radius: 0; }
+  #tune input[type=range]:focus-visible { outline: 1px solid var(--dim); outline-offset: 2px; }
+  #tune #t-hue::-webkit-slider-runnable-track { height: 5px; background: linear-gradient(90deg,
+    #3fa9d6, #5a6fe6, #b04bd8, #e8553f, #e6b94a, #7fd65a, #3fa9d6); }
+  #tune #t-hue::-moz-range-track { height: 5px; background: linear-gradient(90deg,
+    #3fa9d6, #5a6fe6, #b04bd8, #e8553f, #e6b94a, #7fd65a, #3fa9d6); }
+  #tune #t-hue::-webkit-slider-thumb { margin-top: -6.5px; }
+  #tune .ends { display: flex; justify-content: space-between; margin-top: 2px; font-size: 9px; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--dim); opacity: 0.7; }
+  #tune .reset { margin-top: 2px; padding: 0; border: 0; background: none; color: var(--dim);
+    font: 10px/1 var(--mono); letter-spacing: 0.08em; text-decoration: underline; cursor: pointer; }
+  #tune .note { margin: 8px 0 0; font-size: 9px; line-height: 1.4; color: var(--dim); opacity: 0.75; }
+
+  @media (max-width: 520px) {
+    #links { gap: 10px; }
+    .tile { width: calc((100vw - 48px - 30px) / 4); }
+    .name { font-size: 10px; letter-spacing: 0.1em; }
+    #switch button { padding: 8px 6px; font-size: 10px; letter-spacing: 0.06em; }
+  }
+  @media (prefers-reduced-motion: reduce) { .tile { transition: none; } #world { transition: none; } }
+
+</style>
+</head>
+<body>
+<canvas id="pond" aria-label="A koi pond drawn in text, with lotus leaves, flowers, koi and drifting sunlight"></canvas>
+<div id="scrim"></div>
+
+<main id="ui">
+  <div id="clock" aria-live="off"></div>
+  <div id="date"></div>
+  <nav id="links" aria-label="Favourite sites"></nav>
+</main>
+
+<nav id="switch" aria-label="Day or night"></nav>
+
+<script>
+(function () {
+  /* ------------------------------------------------------------------
+     YOUR FOUR SPOTS.
+     The easiest way to change them: hover a tile and click "edit" (or click a "+" tile to add a link),
+     paste the address, done. The page stores what you set in this browser.
+
+     This list is what a fresh browser shows, and what "reset all links" goes back to:
+       name   label under the tile (optional, taken from the address if left out)
+       url    where the tile goes
+       icon   optional: your own image, e.g. 'icons/mail.png'. Leave it out and the site's own
+              icon is pulled from the link automatically; if none can be loaded, a letter tile is shown.
+       accent colour of the tile corners and letter fallback (optional)
+     null = an empty slot that shows "+ Add link".
+     ------------------------------------------------------------------ */
+  var LINKS = [
+    { name: 'Gmail',     url: 'https://mail.google.com/',   accent: '#e8553f' },
+    { name: 'YouTube',   url: 'https://www.youtube.com/',   accent: '#e6b94a' },
+    { name: 'Pinterest', url: 'https://www.pinterest.com/', accent: '#f1e8d8' },
+    null
+  ];
+  var CLOCK_24H = false;   // true for 13:45 instead of 1:45 PM
+
+  /* ---------- links ---------- */
+  var SLOTS = 4;
+  var ACCENTS = ['#e8553f', '#e6b94a', '#f1e8d8', '#7fc8e8'];
+  var LINKS_KEY = 'koiPondLinks';
+  var box = document.getElementById('links');
+  var slots = [];          // what is on screen: one object (or null) per slot
+  var overrides = {};      // slots changed on the page: { "3": {...} } (null = emptied on purpose)
+
+  try {
+    var savedLinks = JSON.parse(window.localStorage.getItem(LINKS_KEY) || 'null');
+    if (savedLinks && typeof savedLinks === 'object' && !(savedLinks instanceof Array)) overrides = savedLinks;
+  } catch (eL) {}
+
+  /* "pinterest.com" or "https://www.pinterest.com/" -> a clean http(s) address, or null */
+  function cleanUrl(raw) {
+    var u;
+    raw = String(raw || '').trim();
+    if (!raw) return null;
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) raw = 'https://' + raw;
+    try { u = new URL(raw); } catch (e) { return null; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (u.hostname.indexOf('.') < 0 && u.hostname !== 'localhost') return null;
+    return u.href;
+  }
+
+  /* a readable default label: mail.google.com -> "Google", www.pinterest.com -> "Pinterest" */
+  function niceName(url) {
+    var host = '', labels, label, n;
+    try { host = new URL(url).hostname; } catch (e) {}
+    if (/^[\d.]+$/.test(host) || host.indexOf(':') >= 0) return host || 'Link';   // an IP address: use it as it is
+    labels = host.replace(/^www\./, '').split('.');
+    n = labels.length;
+    label = n >= 2 ? labels[n - 2] : labels[0];
+    if (n >= 3 && label.length <= 3 && /^(co|com|org|net|ac|gov|edu)$/.test(label)) label = labels[n - 3];
+    return label ? label.charAt(0).toUpperCase() + label.slice(1) : 'Link';
+  }
+
+  function validItem(it, index) {
+    var url;
+    if (!it || typeof it.url !== 'string') return null;
+    url = cleanUrl(it.url);
+    if (!url) return null;
+    return {
+      name: String(it.name || niceName(url)).slice(0, 24),
+      url: url,
+      accent: /^#[0-9a-f]{3,8}$/i.test(it.accent || '') ? it.accent : ACCENTS[index % ACCENTS.length],
+      icon: typeof it.icon === 'string' ? it.icon : ''
+    };
+  }
+
+  function computeSlots() {
+    var k, src;
+    for (k = 0; k < SLOTS; k++) {
+      src = Object.prototype.hasOwnProperty.call(overrides, String(k)) ? overrides[k] : LINKS[k];
+      slots[k] = validItem(src, k);
+    }
+  }
+
+  function persistLinks() {
+    try { window.localStorage.setItem(LINKS_KEY, JSON.stringify(overrides)); } catch (e) {}
+  }
+
+  /* where to get a site's icon, best first: the icon service (large, crisp), then the site's own
+     /favicon.ico, then a second service. An icon you set yourself is used as it is. */
+  function iconSources(item) {
+    var u;
+    if (item.icon) return [item.icon];
+    try { u = new URL(item.url); } catch (e) { return []; }
+    return [
+      'https://www.google.com/s2/favicons?sz=128&domain_url=' + encodeURIComponent(u.origin),
+      u.origin + '/favicon.ico',
+      'https://icons.duckduckgo.com/ip3/' + u.hostname + '.ico'
+    ];
+  }
+
+  function makeSlot(item, index) {
+    var wrap = document.createElement('div'), el, tile, name, l, k, srcs, n, img, edit;
+    wrap.className = 'slot';
+    wrap.style.setProperty('--accent', item ? item.accent : ACCENTS[index % ACCENTS.length]);
+
+    tile = document.createElement('span');
+    tile.className = 'tile';
+    name = document.createElement('span');
+    name.className = 'name';
+
+    function appendKey() {
+      k = document.createElement('span');
+      k.className = 'key';
+      k.textContent = String(index + 1);
+      tile.appendChild(k);
+    }
+    function letter(text) {
+      tile.innerHTML = '';
+      l = document.createElement('span');
+      l.className = 'letter';
+      l.textContent = text;
+      tile.appendChild(l);
+      if (item) appendKey();
+    }
+
+    if (!item) {                                         // empty slot: a "+" tile
+      el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'spot empty';
+      el.title = 'Add a link';
+      el.onclick = function () { openEditor(index); };
+      letter('+');
+      name.textContent = 'Add link';
+      el.appendChild(tile);
+      el.appendChild(name);
+      wrap.appendChild(el);
+      return wrap;
+    }
+
+    el = document.createElement('a');
+    el.className = 'spot';
+    el.href = item.url;
+    el.title = item.name + '  (press ' + (index + 1) + ')';
+
+    /* pull the icon straight from the link; fall through the sources, then to a letter tile */
+    srcs = iconSources(item);
+    n = 0;
+    img = document.createElement('img');
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    function next() {
+      if (n >= srcs.length) { letter(item.name.charAt(0).toUpperCase() + item.name.charAt(1).toLowerCase()); return; }
+      img.src = srcs[n++];
+    }
+    img.onerror = next;
+    img.onload = function () {
+      /* the icon service answers with a 16px grey globe when it knows nothing about a site */
+      var min = (!item.icon && n === 1) ? 17 : 1;
+      if (img.naturalWidth && img.naturalWidth < min) next();
+    };
+    tile.appendChild(img);
+    appendKey();
+    next();
+
+    name.textContent = item.name;
+    el.appendChild(tile);
+    el.appendChild(name);
+    wrap.appendChild(el);
+
+    edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'edit';
+    edit.textContent = 'edit';
+    edit.title = 'Change this link';
+    edit.onclick = function () { openEditor(index); };
+    wrap.appendChild(edit);
+    return wrap;
+  }
+
+  function renderLinks() {
+    var k;
+    box.innerHTML = '';
+    for (k = 0; k < SLOTS; k++) box.appendChild(makeSlot(slots[k], k));
+  }
+
+  /* ---------- add / edit panel ---------- */
+  var editor = document.createElement('div');
+  editor.id = 'editor';
+  editor.hidden = true;
+  editor.innerHTML =
+    '<form class="panel" autocomplete="off" novalidate>' +
+      '<h2 id="edtitle">Link</h2>' +
+      '<label>Web address<input id="edurl" type="text" inputmode="url" spellcheck="false" placeholder="pinterest.com"></label>' +
+      '<label>Name (optional)<input id="edname" type="text" maxlength="24" spellcheck="false" placeholder="taken from the address"></label>' +
+      '<p class="err" id="ederr" role="alert"></p>' +
+      '<div class="row"><button type="submit" class="go">Save</button>' +
+        '<button type="button" id="edremove">Remove</button><span class="spacer"></span>' +
+        '<button type="button" id="edcancel">Cancel</button></div>' +
+      '<button type="button" class="reset" id="edreset">reset all links to the list in the file</button>' +
+    '</form>';
+  document.body.appendChild(editor);
+
+  var edUrl = document.getElementById('edurl'), edName = document.getElementById('edname');
+  var edErr = document.getElementById('ederr'), edRemove = document.getElementById('edremove');
+  var edSlot = -1;
+
+  function openEditor(index) {
+    var cur = slots[index];
+    edSlot = index;
+    document.getElementById('edtitle').textContent = (cur ? 'Change link ' : 'Add link ') + (index + 1);
+    edUrl.value = cur ? cur.url : '';
+    edName.value = cur ? cur.name : '';
+    edErr.textContent = '';
+    edRemove.style.display = cur ? '' : 'none';
+    editor.hidden = false;
+    setTimeout(function () { edUrl.focus(); edUrl.select(); }, 0);
+  }
+  function closeEditor() { editor.hidden = true; edSlot = -1; }
+  function afterChange() { persistLinks(); computeSlots(); renderLinks(); closeEditor(); }
+
+  editor.querySelector('form').addEventListener('submit', function (e) {
+    var url = cleanUrl(edUrl.value), old = slots[edSlot], name = edName.value.trim();
+    e.preventDefault();
+    if (!url) { edErr.textContent = 'That does not look like a web address (try pinterest.com).'; return; }
+    /* if the name still matches the old address's automatic name and the address changed, name it afresh */
+    if (old && old.url !== url && (!name || name === old.name)) name = '';
+    overrides[edSlot] = { name: name || niceName(url), url: url,
+      accent: old ? old.accent : ACCENTS[edSlot % ACCENTS.length], icon: old && old.url === url ? old.icon : '' };
+    afterChange();
+  });
+  edRemove.onclick = function () { overrides[edSlot] = null; afterChange(); };
+  document.getElementById('edcancel').onclick = closeEditor;
+  document.getElementById('edreset').onclick = function () { overrides = {}; afterChange(); };
+  editor.addEventListener('mousedown', function (e) { if (e.target === editor) closeEditor(); });
+
+  computeSlots();
+  renderLinks();
+
+  /* ---------- clock ---------- */
+  var clock = document.getElementById('clock');
+  var dateEl = document.getElementById('date');
+  var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
+    'September', 'October', 'November', 'December'];
+
+  function tick() {
+    var d = new Date(), h = d.getHours(), m = d.getMinutes();
+    var suffix = '';
+    if (!CLOCK_24H) { suffix = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; }
+    else if (h < 10) h = '0' + h;
+    clock.textContent = h + ':' + (m < 10 ? '0' + m : m);
+    if (suffix) {
+      var s = document.createElement('small');
+      s.textContent = suffix;
+      clock.appendChild(s);
+    }
+    dateEl.textContent = DAYS[d.getDay()] + ', ' + MONTHS[d.getMonth()] + ' ' + d.getDate();
+    document.title = clock.textContent.replace(/\s/g, '');
+  }
+  tick();
+  setInterval(tick, 5000);
+
+
+
+  /* =====================================================================
+     THE POND
+     Every picture element is a character on a grid, lit and layered by code:
+       pond bed -> koi shadows -> koi -> caustic light -> ripples -> leaves and lotus on the surface.
+     A grid cell is twice as tall as it is wide; "world units" below are square (1 unit = 1 column).
+     ===================================================================== */
+  var PI = Math.PI, TAU = PI * 2, sin = Math.sin, cos = Math.cos, sqrt = Math.sqrt, abs = Math.abs,
+      floor = Math.floor, atan2 = Math.atan2, pow = Math.pow, exp = Math.exp;
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function sstep(a, b, x) { var t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+  function mix(a, b, t) { return a + (b - a) * t; }
+  function mix3(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+
+  var QS = new URLSearchParams(window.location.search);
+  var seedNum = parseInt(QS.get('seed') || '7', 10) || 7;
+  function rng() {                                   // small seeded random numbers (same pond every visit)
+    seedNum = (seedNum + 0x6D2B79F5) | 0;
+    var t = Math.imul(seedNum ^ (seedNum >>> 15), 1 | seedNum);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  function hsh(ix, iy) {
+    var n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) | 0;
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) & 0xffff) / 65535;
+  }
+  function vnoise(x, y) {
+    var ix = floor(x), iy = floor(y), fx = x - ix, fy = y - iy;
+    var u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    var a = hsh(ix, iy), b = hsh(ix + 1, iy), c = hsh(ix, iy + 1), d = hsh(ix + 1, iy + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  }
+
+  /* ---------- the controls ---------- */
+  var TUNE_KEY = 'koiPondTune', THEME_KEY = 'koiPondTheme';
+  var TUNE_DEFAULT = { speed: 1, sun: 1, shade: 1, ripples: 1, koi: 7, detail: 270, bloom: 1 };
+  var CONTROLS = [
+    { k: 'speed', label: 'Time', min: 0.2, max: 2, step: 0.05, ends: ['still', 'brisk'], fmt: function (v) { return '×' + v.toFixed(2); } },
+    { k: 'sun', label: 'Sunlight', min: 0, max: 1.5, step: 0.05, fmt: function (v) { return v < 0.05 ? 'off' : Math.round(v * 100) + '%'; } },
+    { k: 'shade', label: 'Leaf shadows', min: 0, max: 1.5, step: 0.05, fmt: function (v) { return v < 0.05 ? 'off' : Math.round(v * 100) + '%'; } },
+    { k: 'ripples', label: 'Ripples', min: 0, max: 2, step: 0.1, ends: ['calm', 'busy'], fmt: function (v) { return v < 0.05 ? 'none' : '×' + v.toFixed(1); } },
+    { k: 'koi', label: 'Koi', min: 3, max: 9, step: 1, fmt: function (v) { return String(v); } },
+    { k: 'bloom', label: 'Lotus bloom speed', min: 0, max: 3, step: 0.1, ends: ['frozen', 'quick'], fmt: function (v) { return v < 0.05 ? 'paused' : '×' + v.toFixed(1); } },
+    { k: 'detail', label: 'Detail', min: 140, max: 340, step: 10, ends: ['chunky', 'fine'], fmt: function (v) { return v + ' across'; } }
+  ];
+  var tune = {};
+  (function () {
+    var k, saved = null;
+    try { saved = JSON.parse(window.localStorage.getItem(TUNE_KEY) || 'null'); } catch (e) {}
+    for (k in TUNE_DEFAULT) tune[k] = (saved && typeof saved[k] === 'number' && isFinite(saved[k])) ? saved[k] : TUNE_DEFAULT[k];
+    if (QS.get('koi')) tune.koi = clamp(parseInt(QS.get('koi'), 10) || 7, 3, 9);
+    if (QS.get('detail')) tune.detail = clamp(parseInt(QS.get('detail'), 10) || 270, 100, 420);
+  })();
+  function saveTune() { try { window.localStorage.setItem(TUNE_KEY, JSON.stringify(tune)); } catch (e) {} }
+
+  /* ---------- theme: day or night ---------- */
+  var night = 0, nightTarget = 0, nt = 0;
+  (function () {
+    var saved = null, q = QS.get('theme');
+    try { saved = window.localStorage.getItem(THEME_KEY); } catch (e) {}
+    if (q === 'night' || q === 'day') saved = q;
+    if (saved !== 'night' && saved !== 'day')
+      saved = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'night' : 'day';
+    nightTarget = saved === 'night' ? 1 : 0;
+    night = nightTarget; nt = night;
+  })();
+
+  /* ---------- palettes, blended between day (0) and night (1) every frame ---------- */
+  var PAL = {
+    tint:   [[14, 84, 84],   [8, 30, 64]],       // colour of the water itself
+    silt:   [[22, 40, 32],   [6, 12, 22]],       // dark pond bed
+    pebble: [[104, 112, 84], [30, 44, 68]],      // pale stones
+    sun:    [[255, 232, 168],[150, 190, 255]],   // sunlight / moonlight
+    caus:   [[226, 255, 214],[120, 170, 255]],   // caustic network
+    amb:    [0.56, 0.42],                        // light on the bed with no sun on it
+    leafA:  [[22, 62, 40],   [12, 38, 46]],      // lotus leaf, shaded
+    leafB:  [[78, 124, 64],  [38, 88, 96]],     // lotus leaf, lit
+    bg:     [[6, 24, 26],    [2, 6, 14]]
+  };
+  var C = {};
+  function blendPalette() {
+    var k;
+    for (k in PAL) C[k] = (typeof PAL[k][0] === 'number') ? mix(PAL[k][0], PAL[k][1], nt) : mix3(PAL[k][0], PAL[k][1], nt);
+  }
+
+  /* ---------- the grid ---------- */
+  var pondEl = document.getElementById('pond'), ctx = pondEl.getContext('2d');
+  var tileEl = document.createElement('canvas'), tctx = tileEl.getContext('2d');
+  var W = 0, H = 0, dpr = 1, cols = 0, rows = 0, cw = 0, chh = 0, ar = 2, WW = 0, HH = 0, U = 1, NC = 0;
+  var tileImg = null, quality = 1, slowFrames = 0;
+  var sunV, folV, hgt, gxA, gyA, shd, fishA, fishR, fishG, fishB, fishCh, fishD, covered,
+      outR, outG, outB, glyR, glyG, glyB, chr, bedTex, depthBlot, starV;
+  var MONO = 'ui-monospace, "Geist Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace';
+
+  /* ---------- things on the pond ---------- */
+  var T = 0;                                  // pond time, seconds
+  var leaves = [], flowers = [], fish = [], ripples = [], specks = [];
+  var LAYOUT_LEAVES = [                       // x, y (0..1), radius (share of the pond's size), rotation, notch direction
+    [0.105, 0.815, 0.148, 0.4, 2.2], [0.285, 0.945, 0.098, 1.9, 0.6], [0.030, 0.545, 0.086, 3.1, 4.0],
+    [0.925, 0.120, 0.124, 5.0, 3.4], [0.790, 0.020, 0.088, 0.9, 1.1], [0.972, 0.425, 0.074, 2.6, 5.2],
+    [0.715, 0.875, 0.072, 4.2, 2.6], [0.470, 0.080, 0.050, 1.1, 0.3], [0.640, 0.590, 0.040, 3.6, 4.6]
+  ];
+  var LAYOUT_FLOWERS = [                      // x, y, radius, kind (0 pink, 1 ivory), bloom phase 0..1
+    [0.150, 0.735, 0.078, 0, 0.44], [0.890, 0.205, 0.068, 1, 0.58], [0.318, 0.855, 0.044, 0, 0.07],
+    [0.958, 0.515, 0.045, 1, 0.27], [0.735, 0.800, 0.040, 0, 0.88]
+  ];
+  var KOI = [                                 // kind, length (share of pond), seed
+    ['kohaku', 0.27, 1], ['sanke', 0.225, 2], ['ogon', 0.20, 3], ['hi', 0.185, 4],
+    ['showa', 0.215, 5], ['tancho', 0.16, 6], ['shiro', 0.175, 7], ['kohaku', 0.14, 8], ['ogon', 0.15, 9]
+  ];
+  var NSEG = 14;
+
+  function setup() {
+    var i, j, x, y, prevW = WW || 0, prevH = HH || 0;
+    W = window.innerWidth; H = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    pondEl.width = Math.round(W * dpr); pondEl.height = Math.round(H * dpr);
+    cols = Math.max(80, Math.min(Math.round(tune.detail * quality), Math.floor(W / 4.6)));
+    cw = W / cols;
+    rows = Math.max(30, Math.round(H / (cw * 2)));
+    chh = H / rows; ar = chh / cw;
+    WW = cols; HH = rows * ar; U = sqrt(WW * HH); NC = cols * rows;
+
+    sunV = new Float32Array(NC); folV = new Float32Array(NC); hgt = new Float32Array(NC);
+    gxA = new Float32Array(NC); gyA = new Float32Array(NC); shd = new Float32Array(NC);
+    fishA = new Float32Array(NC); fishR = new Float32Array(NC); fishG = new Float32Array(NC); fishB = new Float32Array(NC);
+    fishD = new Float32Array(NC); fishCh = new Array(NC); covered = new Uint8Array(NC);
+    outR = new Float32Array(NC); outG = new Float32Array(NC); outB = new Float32Array(NC);
+    glyR = new Float32Array(NC); glyG = new Float32Array(NC); glyB = new Float32Array(NC);
+    chr = new Array(NC); bedTex = new Float32Array(NC); depthBlot = new Float32Array(NC); starV = new Float32Array(NC);
+    tileEl.width = cols; tileEl.height = rows; tileImg = tctx.createImageData(cols, rows);
+
+    /* the pond bed (smooth silt + scattered stones) and slow patches of deeper water, fixed once */
+    for (j = 0; j < rows; j++) for (i = 0; i < cols; i++) {
+      x = i + 0.5; y = (j + 0.5) * ar;
+      var n1 = vnoise(x * 0.07 + 11, y * 0.07 + 3) * 0.55 + vnoise(x * 0.17, y * 0.17 + 9) * 0.3 + vnoise(x * 0.45 + 4, y * 0.45) * 0.15;
+      var stone = vnoise(x * 0.62 + 40, y * 0.62 + 7);
+      bedTex[j * cols + i] = clamp(n1 * 0.8 + (stone > 0.66 ? (stone - 0.66) * 1.6 : 0), 0, 1);
+      depthBlot[j * cols + i] = clamp(vnoise(x * 0.028 + 5, y * 0.028 + 20) * 1.3 - 0.12, 0, 1);
+      starV[j * cols + i] = hsh(i * 7 + 3, j * 13 + 5);
+    }
+
+    /* leaves and lotus flowers keep their own state; only their place follows the window */
+    if (!leaves.length) {
+      LAYOUT_LEAVES.forEach(function (L, k) {
+        leaves.push({ fx: L[0], fy: L[1], fr: L[2], rot: L[3], notch: L[4], spin: (rng() - 0.5) * 0.02, ph: rng() * 6, x: 0, y: 0, R: 0, id: k });
+      });
+      LAYOUT_FLOWERS.forEach(function (F, k) {
+        flowers.push({ fx: F[0], fy: F[1], fr: F[2], kind: F[3], ph: F[4], rot: rng() * TAU, bob: rng() * 6, x: 0, y: 0, R: 0, id: k });
+      });
+    }
+    leaves.forEach(function (L) { L.x = L.fx * WW; L.y = L.fy * HH; L.R = L.fr * U; });
+    flowers.forEach(function (F) { F.x = F.fx * WW; F.y = F.fy * HH; F.R = F.fr * U; });
+
+    if (!fish.length) makeFish(tune.koi);
+    else if (prevW) fish.forEach(function (f) {
+      var k; for (k = 0; k < NSEG; k++) { f.px[k] *= WW / prevW; f.py[k] *= HH / prevH; }
+      f.x *= WW / prevW; f.y *= HH / prevH;
+    });
+    fish.forEach(function (f) { f.L = f.fl * U; f.seg = f.L / (NSEG - 1); f.Wd = f.L * 0.12; });
+    makeSpecks();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function makeSpecks() {
+    var i, n = Math.round(60 * (WW * HH) / (240 * 134));
+    specks.length = 0;
+    for (i = 0; i < n; i++) specks.push({ x: rng() * WW, y: rng() * HH, s: 0.4 + rng() * 0.8, p: rng() * 6 });
+  }
+
+  /* ---------- koi ---------- */
+  function makeFish(n) {
+    var i, k, f, d;
+    fish.length = 0;
+    for (i = 0; i < n; i++) {
+      d = KOI[i];
+      f = { kind: d[0], fl: d[1], seed: d[2] * 13.7, x: (0.22 + rng() * 0.56) * WW, y: (0.2 + rng() * 0.6) * HH,
+            a: rng() * TAU, sp: 5 + rng() * 3, tsp: 6, turn: 0, tturn: 0, ph: rng() * 6, depth: 0.25 + rng() * 0.35,
+            rise: 0, nextRise: 12 + rng() * 25, burst: 0, nextBurst: 6 + rng() * 14, px: [], py: [], L: 0, seg: 0, Wd: 0, wob: rng() * 100 };
+      f.L = f.fl * U; f.seg = f.L / (NSEG - 1);
+      for (k = 0; k < NSEG; k++) { f.px.push(f.x - cos(f.a) * f.seg * k); f.py.push(f.y - sin(f.a) * f.seg * k); }
+      fish.push(f);
+    }
+  }
+
+  function stepFish(f, dt, idx) {
+    var m = 0.12 * U, ax = 0, ay = 0, k, o, dx, dy, d, ta, da, i, L2;
+    f.nextBurst -= dt; f.nextRise -= dt;
+    if (f.nextBurst <= 0) { f.burst = 1.1; f.nextBurst = 9 + rng() * 22; }
+    if (f.burst > 0) f.burst -= dt;
+    f.tsp = (4.6 + 3.4 * (0.5 + 0.5 * sin(T * 0.11 + f.seed))) * (f.fl / 0.15 * 0.5 + 0.62) + (f.burst > 0 ? 9 : 0);
+    f.sp += (f.tsp - f.sp) * Math.min(1, dt * (f.burst > 0 ? 3.5 : 0.8));
+
+    /* wander: the turn rate itself drifts slowly, so paths are long unhurried curves */
+    f.tturn = (vnoise(T * 0.13 + f.seed, f.seed * 0.3) - 0.5) * 1.5 + (vnoise(T * 0.37 + f.seed * 2, 4.4) - 0.5) * 0.5;
+    /* soft pull back from the edges, a little more than the lotus at the corners */
+    if (f.x < m) ax += (m - f.x) / m; else if (f.x > WW - m) ax -= (f.x - (WW - m)) / m;
+    if (f.y < m) ay += (m - f.y) / m; else if (f.y > HH - m) ay -= (f.y - (HH - m)) / m;
+    /* open water is preferred: leaves push gently, so fish mostly pass beside them and sometimes under */
+    for (k = 0; k < leaves.length; k++) {
+      o = leaves[k]; dx = f.x - o.x; dy = f.y - o.y; d = sqrt(dx * dx + dy * dy) + 0.001;
+      if (d < o.R * 1.25) { ax += dx / d * (1 - d / (o.R * 1.25)) * 0.55; ay += dy / d * (1 - d / (o.R * 1.25)) * 0.55; }
+    }
+    /* keep apart from each other */
+    for (k = 0; k < fish.length; k++) {
+      if (k === idx) continue;
+      o = fish[k]; dx = f.x - o.x; dy = f.y - o.y; d = sqrt(dx * dx + dy * dy) + 0.001;
+      L2 = (f.L + o.L) * 0.42;
+      if (d < L2) { ax += dx / d * (1 - d / L2) * 1.1; ay += dy / d * (1 - d / L2) * 1.1; }
+    }
+    if (ax * ax + ay * ay > 0.0004) {
+      ta = atan2(ay, ax); da = ta - f.a;
+      while (da > PI) da -= TAU; while (da < -PI) da += TAU;
+      f.tturn += da * Math.min(1.8, sqrt(ax * ax + ay * ay) * 1.7);
+    }
+    f.turn += (f.tturn - f.turn) * Math.min(1, dt * 1.6);
+    f.a += clamp(f.turn, -1.3, 1.3) * dt * (0.55 + f.sp * 0.05);
+    f.x += cos(f.a) * f.sp * dt; f.y += sin(f.a) * f.sp * dt;
+    f.ph += dt * (2.0 + f.sp * 0.42);
+
+    /* now and then a koi rises to the surface, rings spreading from its mouth */
+    if (f.nextRise <= 0 && f.rise <= 0) { f.rise = 3.2; f.nextRise = 25 + rng() * 40; f.rippled = false; }
+    if (f.rise > 0) {
+      f.rise -= dt;
+      if (!f.rippled && f.rise < 2.0) {
+        f.rippled = true;
+        addRipple(f.x + cos(f.a) * f.seg * 0.8, f.y + sin(f.a) * f.seg * 0.8, 0.8, 7.5);
+      }
+    }
+    f.px[0] = f.x; f.py[0] = f.y;
+    for (i = 1; i < NSEG; i++) {
+      dx = f.px[i] - f.px[i - 1]; dy = f.py[i] - f.py[i - 1]; d = sqrt(dx * dx + dy * dy) + 1e-6;
+      f.px[i] = f.px[i - 1] + dx / d * f.seg; f.py[i] = f.py[i - 1] + dy / d * f.seg;
+    }
+  }
+
+  /* ---------- ripples ---------- */
+  function addRipple(x, y, amp, lam) {
+    ripples.push({ x: x, y: y, t0: T, amp: amp, lam: lam, c: lam * 2.1 });
+    if (ripples.length > 16) ripples.shift();
+  }
+  var nextDrop = 2;
+
+  /* ---------- the sun: a diagonal patch from the upper left corner that wanders across the water ---------- */
+  var SDX = 0.85, SDY = 0.53, SNX = -0.53, SNY = 0.85;
+
+  /* ---------- koi drawing ---------- */
+  var KOI_DIR = ['-', '\\', '|', '/'];
+  function dirChar(a) {
+    a = a % PI; if (a < 0) a += PI;
+    if (a < PI * 0.125 || a >= PI * 0.875) return '-';
+    if (a < PI * 0.375) return '\\';
+    if (a < PI * 0.625) return '|';
+    return '/';
+  }
+  var COL = {
+    ivory: [252, 244, 228], red: [226, 74, 40], orange: [238, 116, 38], belly: [252, 176, 98], gold: [196, 146, 44],
+    goldHi: [232, 190, 88], sumi: [30, 28, 34], cream: [236, 226, 204]
+  };
+
+  function bodyW(t) {                       // half width along the body, 0 at the head .. 1 at the tail tip, 1 = widest
+    var u;
+    if (t > 0.76) return 0.13;
+    u = t / 0.76;
+    return sin(PI * Math.min(1, (0.10 + 0.90 * pow(u, 0.6)) * 0.96)) * (1 - 0.18 * u * u) * 0.98 + 0.02;
+  }
+
+  /* the drawn spine: the trailing points plus a side-to-side swim wave that grows toward the tail */
+  function spineOf(f, out) {
+    var i, tx, ty, d, t, amp, off, lo, hi;
+    for (i = 0; i < NSEG; i++) {
+      lo = i > 0 ? i - 1 : 0; hi = i < NSEG - 1 ? i + 1 : NSEG - 1;
+      tx = f.px[lo] - f.px[hi]; ty = f.py[lo] - f.py[hi]; d = sqrt(tx * tx + ty * ty) + 1e-6; tx /= d; ty /= d;
+      t = i / (NSEG - 1);
+      amp = f.L * 0.050 * (0.10 + 0.90 * pow(t, 1.7)) * (0.6 + 0.4 * clamp(f.sp / 7, 0.3, 1.6));
+      off = amp * sin(f.ph - t * 4.6);
+      out[i * 2] = f.px[i] - ty * off; out[i * 2 + 1] = f.py[i] + tx * off;
+    }
+  }
+  var SP = new Float32Array(NSEG * 2), SP2 = new Float32Array(NSEG * 2);
+
+  /* nearest point on the spine: gives how far along the fish (t) and how far to the side (lat) */
+  var fT = 0, fLat = 0, fD2 = 0, fNx = 0, fNy = 0, fBeyond = false;
+  function nearSpine(sp, x, y) {
+    var i, ax, ay, bx, by, abx, aby, l2, s, qx, qy, dx, dy, d2, best = 1e18, bi = 0, bs = 0, cr, raw = 0;
+    for (i = 0; i < NSEG - 1; i++) {
+      ax = sp[i * 2]; ay = sp[i * 2 + 1]; bx = sp[i * 2 + 2]; by = sp[i * 2 + 3];
+      abx = bx - ax; aby = by - ay; l2 = abx * abx + aby * aby + 1e-9;
+      s = ((x - ax) * abx + (y - ay) * aby) / l2;
+      raw = s;
+      if (i === 0) s = Math.max(s, -0.7);
+      s = s < 0 ? (i === 0 ? s : 0) : s > 1 ? 1 : s;
+      qx = ax + abx * s; qy = ay + aby * s; dx = x - qx; dy = y - qy; d2 = dx * dx + dy * dy;
+      if (d2 < best) { best = d2; bi = i; bs = s; cr = abx * dy - aby * dx; fNx = abx; fNy = aby; fBeyond = (i === NSEG - 2 && raw > 1.0); }
+    }
+    fT = (bi + (bs < 0 ? 0 : bs)) / (NSEG - 1);
+    fD2 = best; fLat = cr > 0 ? sqrt(best) : -sqrt(best);
+  }
+
+  function fishColor(f, t, lat, nl, x, y) {  // base pattern colour at a point on the fish, before light; returns [r,g,b]
+    var kind = f.kind, s = f.seed, p, q, c = COL.ivory, v;
+    p = vnoise(t * 5.2 + s, nl * 1.3 + s * 0.7);
+    q = vnoise(t * 9.0 + s * 2, nl * 2.1 + 5);
+    if (kind === 'kohaku') {
+      c = p > 0.50 ? COL.red : COL.ivory;
+      if (t < 0.17 && p > 0.30) c = COL.red;
+    } else if (kind === 'sanke') {
+      c = p > 0.55 ? COL.red : COL.ivory;
+      if (q > 0.70 && t > 0.10 && t < 0.66) c = COL.sumi;
+    } else if (kind === 'showa') {
+      c = COL.sumi;
+      if (p > 0.50) c = COL.red;
+      if (q > 0.62 && t > 0.2) c = COL.ivory;
+      if (t < 0.14) c = p > 0.4 ? COL.ivory : COL.sumi;
+    } else if (kind === 'tancho') {
+      c = COL.ivory;
+      v = (t - 0.095) * (t - 0.095) * 4 + nl * nl * 0.20;
+      if (v < 0.020) c = COL.red;
+    } else if (kind === 'ogon') {
+      c = mix3(COL.gold, COL.goldHi, 0.5 + 0.5 * sin(t * 18 + nl * 2 + s));
+    } else if (kind === 'hi') {
+      c = mix3(COL.orange, COL.belly, sstep(0.5, 1.0, abs(nl)) * 0.7 + (q - 0.5) * 0.25);
+    } else {                                           // shiro: pearly white with a hint of gold
+      c = mix3(COL.ivory, COL.cream, p * 0.8);
+    }
+    return c;
+  }
+
+  function drawFish(f, shadowOnly) {
+    var i, j, x, y, minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9, pad, idx, c0, c1, r0, r1;
+    var t, lat, wd, nl, inside, col, shade, cyl, sx = 0, sy = 0, depth, haze, alpha, ch, w, fin, q, ld, lum;
+    var sp = shadowOnly ? SP2 : SP;
+    spineOf(f, SP);
+    if (shadowOnly) {
+      depth = f.depth + (f.rise > 0 ? -0.2 * sin(clamp(f.rise / 3.2, 0, 1) * PI) : 0);
+      sx = (4.0 + depth * 9) * SDX; sy = (4.0 + depth * 9) * SDY;
+      for (i = 0; i < NSEG; i++) { SP2[i * 2] = SP[i * 2] + sx; SP2[i * 2 + 1] = SP[i * 2 + 1] + sy; }
+    }
+    for (i = 0; i < NSEG; i++) {
+      x = sp[i * 2]; y = sp[i * 2 + 1];
+      if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+    }
+    pad = f.Wd * 2.3 + 3;
+    c0 = Math.max(0, floor(minx - pad)); c1 = Math.min(cols - 1, floor(maxx + pad));
+    r0 = Math.max(0, floor((miny - pad) / ar)); r1 = Math.min(rows - 1, floor((maxy + pad) / ar));
+    if (c0 > c1 || r0 > r1) return;
+    depth = f.depth + (f.rise > 0 ? -0.22 * sin(clamp(f.rise / 3.2, 0, 1) * PI) : 0);
+    var lx = -SDX, ly = -SDY, tnx, tny, pl, flap = sin(f.ph * 0.8) * 0.5 + 0.5;
+    for (j = r0; j <= r1; j++) for (i = c0; i <= c1; i++) {
+      x = i + 0.5; y = (j + 0.5) * ar; idx = j * cols + i;
+      nearSpine(sp, x, y);
+      t = fT; lat = fLat;
+      w = bodyW(t) * f.Wd;
+      inside = false; fin = 0;
+      if (t <= 0.76) { if (abs(lat) < w) inside = true; }
+      else if (!fBeyond) {
+        q = (t - 0.76) / 0.24;                           // tail fin: a fan, forked at the end
+        var half = f.Wd * (0.16 + 1.55 * pow(q, 0.75)) * (1 - 0.10 * q);
+        var notch = q > 0.70 ? (q - 0.70) / 0.30 * f.Wd * 0.62 : 0;
+        if (abs(lat) < half && abs(lat) > notch) { inside = true; fin = 1; }
+        if (q < 0.18 && abs(lat) < w) { inside = true; fin = 0; }
+      }
+      if (!inside && t > 0.13 && t < 0.38) {            // pectoral fins
+        var fl = f.Wd * 1.25, w0 = bodyW(t) * f.Wd, off = abs(lat) - w0 * 0.85;
+        var tc = 0.20 + (off / fl) * 0.11 + flap * 0.035;
+        if (off > 0 && off < fl && abs(t - tc) < 0.028 * (1 - off / fl * 0.7)) { inside = true; fin = 2; }
+      }
+      if (shadowOnly) {
+        if (inside) { var edge = 1; shd[idx] = Math.max(shd[idx], fin ? 0.28 : 0.5 * edge); }
+        continue;
+      }
+      if (!inside) continue;
+      nl = w > 0.01 ? clamp(lat / w, -1, 1) : 0;
+      col = fishColor(f, t, lat, nl, x, y);
+      cyl = fin ? 0.65 : sqrt(Math.max(0, 1 - nl * nl));
+      tnx = fNx; tny = fNy; pl = sqrt(tnx * tnx + tny * tny) + 1e-6;
+      ld = (-tny / pl) * lx + (tnx / pl) * ly;           // how much the body's side faces the light
+      shade = fin ? 0.78 : 0.64 + 0.36 * cyl + 0.22 * nl * ld * (lat > 0 ? 1 : -1) * (lat > 0 ? 1 : 1);
+      shade += 0.05 * (((i + j) & 1) ? 1 : -1);             // scale texture
+      haze = clamp(depth * 0.42, 0, 0.4);
+      alpha = fin ? (fin === 1 ? 0.80 : 0.62) : 0.96;
+      fishR[idx] = col[0] * shade * 1.12; fishG[idx] = col[1] * shade * 1.12; fishB[idx] = col[2] * shade * 1.12;
+      fishA[idx] = alpha; fishD[idx] = haze;
+      lum = (0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2]) / 255 * shade;
+      if (fin === 1) { ch = ((i * 3 + j) & 3) === 0 ? "'" : (((i + j) & 1) ? '~' : '`'); }
+      else if (fin === 2) ch = dirChar(atan2(fNy, fNx) + (lat > 0 ? 0.9 : -0.9));
+      else {
+        ld = clamp(lum * 0.95 + (cyl - 0.6) * 0.35, 0, 0.999);
+        ch = '.,:;-=+*oO0#%8&@'.charAt(floor(ld * 16));
+        if (abs(nl) < 0.07 && t > 0.2) ch = dirChar(atan2(fNy, fNx));       // spine line
+      }
+      fishCh[idx] = ch;
+    }
+  }
+
+  /* ---------- lotus leaf ---------- */
+  var LEAF_CH = ',:+x%#&8';
+  function drawLeaf(L) {
+    var pad = L.R * 1.12 + 2, c0 = Math.max(0, floor(L.x - pad)), c1 = Math.min(cols - 1, floor(L.x + pad));
+    var r0 = Math.max(0, floor((L.y - pad) / ar)), r1 = Math.min(rows - 1, floor((L.y + pad) / ar));
+    var i, j, x, y, idx, dx, dy, r, ang, Rn, rn, vein, shade, base, lit, edge, rim, nA, wob, ch, gl, cut;
+    var bobx = sin(T * 0.31 + L.ph) * 0.35, boby = cos(T * 0.27 + L.ph * 1.3) * 0.25;
+    var rot = L.rot + sin(T * 0.05 + L.ph) * 0.06 + T * L.spin;
+    var cx = L.x + bobx, cy = L.y + boby, sk;
+    if (c0 > c1 || r0 > r1) return;
+    for (j = r0; j <= r1; j++) for (i = c0; i <= c1; i++) {
+      x = i + 0.5; y = (j + 0.5) * ar; idx = j * cols + i;
+      dx = x - cx; dy = y - cy; r = sqrt(dx * dx + dy * dy); ang = atan2(dy, dx);
+      Rn = L.R * (1 + 0.040 * sin(ang * 7 + L.ph * 3) + 0.026 * sin(ang * 13 + L.ph * 5) + 0.015 * sin(ang * 23 + L.ph));
+      if (r > Rn) continue;
+      nA = ang - L.notch; while (nA > PI) nA -= TAU; while (nA < -PI) nA += TAU;
+      if (r > L.R * 0.06 && abs(nA) < 0.045 + 0.07 * (r / L.R)) continue;                   // the slit in the leaf
+      rn = r / Rn;
+      /* the leaf as a very shallow bowl, lit from the upper left */
+      var nxl = dx / Rn, nyl = dy / Rn;
+      shade = 0.80 + 0.30 * (-(nxl * SDX + nyl * SDY)) * (0.4 + rn) - 0.10 * rn * rn;
+      rim = sstep(0.90, 0.99, rn);
+      shade += rim * 0.16;
+      vein = 0;
+      wob = cos((ang - rot) * 18);
+      if (rn > 0.10 && wob > 0.90 && rn < 0.97) vein = (wob - 0.90) / 0.10;
+      if (rn > 0.34 && rn < 0.38 && cos((ang - rot) * 18 + 3.14) > 0.0) vein = Math.max(vein, 0.35);   // faint growth ring
+      gl = (sunV[idx] * 0.85);
+      lit = clamp(C.amb + gl - folV[idx] * 0.30, 0, 1.6);
+      base = mix3(C.leafA, C.leafB, clamp(shade * 0.9 + vein * 0.35 + (1 - rn) * 0.2, 0, 1));
+      outR[idx] = base[0] * (0.5 + 0.62 * lit) * (0.8 + 0.3 * shade) + C.sun[0] * gl * 0.10;
+      outG[idx] = base[1] * (0.5 + 0.62 * lit) * (0.8 + 0.3 * shade) + C.sun[1] * gl * 0.10;
+      outB[idx] = base[2] * (0.5 + 0.62 * lit) * (0.8 + 0.3 * shade) + C.sun[2] * gl * 0.08;
+      if (vein > 0.15) { outR[idx] *= 1.18; outG[idx] *= 1.20; outB[idx] *= 1.12; }
+      if (rim > 0.3) { outR[idx] *= 1.14; outG[idx] *= 1.15; outB[idx] *= 1.10; }
+      /* the character: veins follow the leaf's ribs, the rest is a soft shaded fill */
+      if (vein > 0.15) ch = dirChar(ang);
+      else if (rim > 0.6) ch = ((i + j) & 1) ? 'o' : 'O';
+      else ch = LEAF_CH.charAt(clamp(floor((shade * 0.78 + lit * 0.25 - 0.18) * 8), 0, 7));
+      /* a few drops of water on the leaf */
+      if (hsh(i * 5 + L.id, j * 3 + 11) > 0.985 && rn < 0.9) { ch = '°'; outR[idx] *= 1.35; outG[idx] *= 1.35; outB[idx] *= 1.3; }
+      glyR[idx] = outR[idx] * 1.20 + 6; glyG[idx] = outG[idx] * 1.24 + 10; glyB[idx] = outB[idx] * 1.16 + 6;
+      if (vein > 0.15 || rim > 0.6) { glyR[idx] += 28; glyG[idx] += 34; glyB[idx] += 18; }
+      if (ch === '°') { glyR[idx] += 120; glyG[idx] += 130; glyB[idx] += 120; }
+      chr[idx] = ch; covered[idx] = 1;
+    }
+  }
+
+  /* leaf shadows on the water and pond bed below, dropped toward the lower right */
+  function leafShadow(L) {
+    var pad = L.R * 1.12 + 8, off = 3.2, c0 = Math.max(0, floor(L.x - pad)), c1 = Math.min(cols - 1, floor(L.x + pad + off));
+    var r0 = Math.max(0, floor((L.y - pad) / ar)), r1 = Math.min(rows - 1, floor((L.y + pad + off) / ar));
+    var i, j, x, y, dx, dy, r, idx, v;
+    for (j = r0; j <= r1; j++) for (i = c0; i <= c1; i++) {
+      x = i + 0.5; y = (j + 0.5) * ar; idx = j * cols + i;
+      dx = x - L.x - off * SDX; dy = y - L.y - off * SDY; r = sqrt(dx * dx + dy * dy);
+      v = 1 - sstep(L.R * 0.93, L.R * 1.08, r);
+      if (v > shd[idx]) shd[idx] = v * 0.55;
+    }
+  }
+
+  /* ---------- lotus flower ---------- */
+  function openOf(p) {
+    p = p - floor(p);
+    if (p < 0.10) return 0.05;
+    if (p < 0.50) return 0.05 + 0.95 * sstep(0.10, 0.50, p);
+    if (p < 0.74) return 1 - 0.05 * sstep(0.5, 0.74, p);
+    return mix(0.95, 0.05, sstep(0.74, 1.0, p));
+  }
+  var RINGS = [   // petals, length at bud / open (share of the flower radius), turn, shade
+    [8, 0.44, 1.00, 0.00, 0.80], [8, 0.38, 0.84, 0.39, 0.88], [7, 0.30, 0.62, 0.20, 0.96], [6, 0.22, 0.40, 0.55, 1.06]
+  ];
+  function drawFlower(F) {
+    var o = openOf(F.ph), pad = F.R * 1.1 + 2, c0 = Math.max(0, floor(F.x - pad)), c1 = Math.min(cols - 1, floor(F.x + pad));
+    var r0 = Math.max(0, floor((F.y - pad) / ar)), r1 = Math.min(rows - 1, floor((F.y + pad) / ar));
+    var i, j, x, y, idx, dx, dy, r, ang, k, R, n, len, da, along, lat, xx, hw, hit, aj, col, tipC, baseC, shade, ch, lum, tipAmt;
+    var scale = 0.55 + 0.45 * o, cx = F.x + sin(T * 0.23 + F.bob) * 0.25, cy = F.y + cos(T * 0.19 + F.bob) * 0.2, sunB;
+    baseC = F.kind === 0 ? [252, 236, 236] : [252, 248, 236];
+    tipC = F.kind === 0 ? [234, 98, 146] : [246, 196, 188];
+    tipAmt = F.kind === 0 ? 1.0 : 0.75;
+    var podR = F.R * 0.115 * (0.7 + 0.3 * o), stamR = F.R * (0.14 + 0.16 * o);
+    if (c0 > c1 || r0 > r1) return;
+    for (j = r0; j <= r1; j++) for (i = c0; i <= c1; i++) {
+      x = i + 0.5; y = (j + 0.5) * ar; idx = j * cols + i;
+      dx = x - cx; dy = y - cy; r = sqrt(dx * dx + dy * dy);
+      if (r > pad) continue;
+      ang = atan2(dy, dx) - F.rot; hit = false;
+      sunB = sunV[idx];
+      if (r < podR) {                                           // the seed pod
+        col = [222, 206, 86]; shade = 0.9 + 0.2 * hsh(i, j);
+        ch = ((i * 7 + j * 3) % 5 === 0) ? 'o' : '.';
+        outR[idx] = col[0] * shade; outG[idx] = col[1] * shade; outB[idx] = col[2] * shade * 0.8;
+        glyR[idx] = 150; glyG[idx] = 120; glyB[idx] = 30; chr[idx] = ch; covered[idx] = 1;
+        continue;
+      }
+      for (k = 3; k >= 0; k--) {
+        n = RINGS[k][0]; len = F.R * scale * mix(RINGS[k][1], RINGS[k][2], o);
+        if (r > len) continue;
+        da = ((ang - RINGS[k][3] - (k & 1 ? 0.3 : 0) + PI / n) % (TAU / n) + TAU / n) % (TAU / n) - PI / n;
+        along = r * cos(da); lat = r * sin(da); xx = along / len;
+        if (xx < 0.02 || xx > 1) continue;
+        hw = 0.37 * len * sin(PI * pow(xx, 0.78));
+        if (abs(lat) > hw) continue;
+        hit = true; break;
+      }
+      if (!hit) {
+        if (r > podR && r < stamR && o > 0.35 && hsh(i * 3 + 1, j * 5 + F.id) > 0.55) {     // stamens
+          outR[idx] = 230; outG[idx] = 190; outB[idx] = 60; glyR[idx] = 255; glyG[idx] = 236; glyB[idx] = 120;
+          chr[idx] = hsh(i, j + 4) > 0.5 ? '*' : '.'; covered[idx] = 1;
+        }
+        continue;
+      }
+      aj = ang - RINGS[k][3] - da;                                   // direction of this petal
+      shade = RINGS[k][4] * (0.90 + 0.12 * cos(aj + F.rot - atan2(-SDY, -SDX))) * (0.85 + 0.2 * sin(PI * xx));
+      var edge = sstep(0.60, 1.0, abs(lat) / (hw + 1e-6));
+      var tipM = pow(sstep(0.28, 1.0, xx), 1.15) * tipAmt;
+      col = mix3(baseC, tipC, clamp(tipM + edge * 0.22, 0, 1));
+      var mid = abs(lat) < 0.035 * len + 0.1;
+      if (mid) { col = mix3(col, [255, 255, 255], 0.35); }
+      var glow = 1 + night * 0.38;                                   // the flowers glow a little at night
+      var litv = C.amb * 0.55 + 0.45 + sunB * 0.9 - folV[idx] * 0.18;
+      outR[idx] = col[0] * shade * litv * glow; outG[idx] = col[1] * shade * litv * glow; outB[idx] = col[2] * shade * litv * glow;
+      lum = clamp((col[0] * 0.3 + col[1] * 0.59 + col[2] * 0.11) / 255 * shade * litv, 0, 0.999);
+      if (mid && xx > 0.15) ch = dirChar(aj + F.rot);
+      else ch = 'c-oO08&@'.charAt(clamp(floor((lum * 0.5 + xx * 0.45) * 8 - 0.3), 0, 7));
+      /* petal ink: deeper than the petal, like the lines of a botanical plate */
+      glyR[idx] = outR[idx] * (F.kind === 0 ? 0.80 : 0.82); glyG[idx] = outG[idx] * 0.58; glyB[idx] = outB[idx] * (F.kind === 0 ? 0.70 : 0.66);
+      chr[idx] = ch; covered[idx] = 1;
+    }
+  }
+
+  function flowerShadow(F) {
+    var pad = F.R * 1.0 + 6, i, j, x, y, dx, dy, r, idx, v, off = 2.0, rr = F.R * (0.5 + 0.4 * openOf(F.ph));
+    var c0 = Math.max(0, floor(F.x - pad)), c1 = Math.min(cols - 1, floor(F.x + pad));
+    var r0 = Math.max(0, floor((F.y - pad) / ar)), r1 = Math.min(rows - 1, floor((F.y + pad) / ar));
+    for (j = r0; j <= r1; j++) for (i = c0; i <= c1; i++) {
+      x = i + 0.5; y = (j + 0.5) * ar; idx = j * cols + i;
+      dx = x - F.x - off * SDX; dy = y - F.y - off * SDY; r = sqrt(dx * dx + dy * dy);
+      v = 1 - sstep(rr * 0.8, rr * 1.15, r);
+      if (v * 0.35 > shd[idx]) shd[idx] = v * 0.35;
+    }
+  }
+
+  /* ---------- one frame of the pond ---------- */
+  var WRAMP = [' ', '.', '.', '·', ',', ':', ';', '~', '-', '=', '≈', '+', '*'];
+  var RCH = ['-', '/', '|', '\\'];
+  function caustic(x, y, t) {
+    var a = sin(x * 0.36 + sin(y * 0.29 + t * 0.55) * 1.9 + t * 0.4);
+    var b = sin(y * 0.33 - sin(x * 0.27 - t * 0.45) * 1.7 - t * 0.35 + 1.7);
+    var c = sin((x + y) * 0.21 + sin((x - y) * 0.25 + t * 0.3) * 2.1 + t * 0.5);
+    var r = 1 - abs((a + b + c) * 0.42);
+    r = r < 0 ? 0 : r;
+    return r * r * r * r;
+  }
+
+  function renderFrame() {
+    var i, j, k, idx, x, y, nx, ny, rp, dx, dy, r, age, s, env, g, hh, dh, lam, al, ac, band, fall, hw, dap, sunK, shK,
+        q, fx, fy, wx, wy, v, cA, cB, cC, c0;
+    var sunC = 0.06 * U + 0.19 * U * sin(T * 0.052 - 0.7) + 0.03 * U * sin(T * 0.021 + 2);
+    var sunBreath = 0.88 + 0.12 * sin(T * 0.17);
+    sunK = tune.sun * mix(1.0, 0.62, nt) * sunBreath; shK = tune.shade * mix(1.0, 0.65, nt);
+    blendPalette();
+
+    /* pass A: sunlight, foliage shadow and surface waves for every cell */
+    for (j = 0; j < rows; j++) for (i = 0; i < cols; i++) {
+      idx = j * cols + i; x = i + 0.5; y = (j + 0.5) * ar; nx = x / WW; ny = y / HH;
+      /* sun patch */
+      al = x * SDX + y * SDY; ac = x * SNX + y * SNY - sunC;
+      hw = U * (0.12 + 0.15 * clamp(al / U, 0, 1.6));
+      band = 1 - sstep(hw * 0.30, hw, abs(ac));
+      fall = exp(-Math.max(al, 0) / (1.25 * U)) * sstep(-0.02 * U, 0.14 * U, al);
+      dap = 0.58 + 0.60 * vnoise(x * 0.055 + T * 0.030, y * 0.055 - T * 0.022);
+      /* foliage outside the frame: leafy shadows that sway in the breeze, strongest toward the right and bottom edges */
+      q = 1 / (0.115 * U);
+      fx = x * q + sin(T * 0.37) * 0.22 + T * 0.012; fy = y * q + cos(T * 0.29) * 0.16;
+      wx = vnoise(fx * 0.8 + 3, fy * 0.8 + T * 0.05) - 0.5; wy = vnoise(fx * 0.8 + 9 - T * 0.04, fy * 0.8) - 0.5;
+      v = vnoise(fx + wx * 1.3, fy + wy * 1.3) * 0.62 + vnoise((fx + wx) * 2.4 + 7, (fy + wy) * 2.4) * 0.30
+          + vnoise((fx + wy) * 5.1, (fy + wx) * 5.1 + 3) * 0.12;
+      s = sstep(0.50, 0.64, v) * clamp(0.10 + 0.95 * sstep(0.30, 1.15, 0.72 * nx + 0.62 * ny), 0, 1);
+      folV[idx] = s * shK;
+      sunV[idx] = band * fall * dap * sunK * (1 - Math.min(1, folV[idx]) * 0.80);
+      /* surface waves: a quiet swell plus every live ripple */
+      hh = 0; fx = 0; fy = 0;
+      for (k = 0; k < ripples.length; k++) {
+        rp = ripples[k]; age = T - rp.t0; dx = x - rp.x; dy = y - rp.y;
+        r = sqrt(dx * dx + dy * dy) + 1e-4; lam = rp.lam; s = r - rp.c * age;
+        if (s > 2.2 * lam || s < -2.4 * lam) continue;
+        env = rp.amp * exp(-age * 0.34) * clamp(1.2 - age * 0.04, 0, 1) / sqrt(1 + r * 0.05) * (1 - exp(-age * 5)) * tune.ripples;
+        g = exp(-(s * s) / (2.25 * lam * lam)); c0 = cos(TAU * s / lam);
+        hh += env * g * c0;
+        dh = env * g * (-TAU / lam * sin(TAU * s / lam) - 2 * s / (2.25 * lam * lam) * c0);
+        fx += dh * dx / r; fy += dh * dy / r;
+      }
+      hgt[idx] = hh; gxA[idx] = fx; gyA[idx] = fy;
+      shd[idx] = 0; fishA[idx] = 0; covered[idx] = 0;
+    }
+
+    /* leaf, flower and koi shadows go into the shade buffer; koi and surface plants get painted */
+    for (k = 0; k < leaves.length; k++) leafShadow(leaves[k]);
+    for (k = 0; k < flowers.length; k++) flowerShadow(flowers[k]);
+    for (k = 0; k < fish.length; k++) drawFish(fish[k], true);
+    for (k = 0; k < fish.length; k++) drawFish(fish[k], false);
+    for (k = 0; k < leaves.length; k++) drawLeaf(leaves[k]);
+    for (k = 0; k < flowers.length; k++) drawFlower(flowers[k]);
+
+    /* pass B: the water, cell by cell */
+    var tint = C.tint, silt = C.silt, peb = C.pebble, sn = C.sun, cs = C.caus, amb = C.amb;
+    var rr, gg, bb, bed, sd, light, cau, gm, L, ch, a, haze, ox, oy, bi, bx, by, glint, hsw, nxg, nyg, ang2, rcrest, sparkle;
+    for (j = 0; j < rows; j++) for (i = 0; i < cols; i++) {
+      idx = j * cols + i;
+      if (covered[idx]) continue;
+      x = i + 0.5; y = (j + 0.5) * ar;
+      /* look through the surface: the ripples bend the view of what lies below */
+      ox = gxA[idx] * 14 + 0.9 * sin(y * 0.29 + T * 0.9) + 0.4 * sin(y * 0.11 - T * 0.5);
+      oy = gyA[idx] * 7 + 0.5 * cos(x * 0.25 - T * 0.8);
+      bx = clamp(Math.round(i + ox), 0, cols - 1); by = clamp(Math.round(j + oy / ar), 0, rows - 1);
+      bi = by * cols + bx;
+      bed = bedTex[bi];
+      sd = depthBlot[idx];
+      rr = mix(silt[0], peb[0], bed); gg = mix(silt[1], peb[1], bed); bb = mix(silt[2], peb[2], bed);
+      v = 0.26 + 0.34 * sd;                                  // deeper water hides the bed more
+      rr = mix(rr, tint[0], v); gg = mix(gg, tint[1], v); bb = mix(bb, tint[2], v);
+      /* koi, seen through some water; the deeper the fish, the more the water tints it */
+      a = fishA[idx];
+      if (a > 0) {
+        haze = fishD[idx];
+        rr = mix(rr, mix(fishR[idx], tint[0], haze), a); gg = mix(gg, mix(fishG[idx], tint[1], haze), a); bb = mix(bb, mix(fishB[idx], tint[2], haze), a);
+      }
+      /* shadows of the fish and of the plants, only noticeable where there is light to be blocked */
+      hsw = shd[idx] * (0.45 + 0.55 * Math.min(1, amb + sunV[idx] * 1.6));
+      rr *= 1 - hsw; gg *= 1 - hsw; bb *= 1 - hsw * 0.9;
+      v = 1 - 0.30 * pow(Math.max(abs(x / WW - 0.5), abs(y / HH - 0.5)) * 2, 2.4); rr *= v; gg *= v; bb *= v;
+      /* light: ambient + the sun patch + the dancing caustic network */
+      cau = caustic(x + ox * 1.6, y + oy * 1.6, T);
+      light = amb * (1 - folV[idx] * 0.7) + sunV[idx] * 1.15;
+      rr = rr * (0.55 + light * 0.95) + sn[0] * sunV[idx] * 0.24 + cs[0] * cau * (0.04 + 0.42 * sunV[idx]) * (1 - hsw * 0.5);
+      gg = gg * (0.55 + light * 0.95) + sn[1] * sunV[idx] * 0.22 + cs[1] * cau * (0.04 + 0.42 * sunV[idx]) * (1 - hsw * 0.5);
+      bb = bb * (0.55 + light * 0.95) + sn[2] * sunV[idx] * 0.16 + cs[2] * cau * (0.04 + 0.42 * sunV[idx]) * (1 - hsw * 0.5);
+      /* glittering highlights on the surface, only where the sun falls */
+      glint = sin(x * 0.95 + T * 1.7 + sin(y * 0.55)) * sin(y * 0.8 * 1.0 - T * 1.3 + sin(x * 0.5));
+      glint = sstep(0.80, 0.97, glint) * (sunV[idx] * 1.4 + gxA[idx] * gxA[idx] * 0.4);
+      if (glint > 0.12) { rr += 210 * glint; gg += 200 * glint; bb += 170 * glint; }
+      /* the character: a ramp of water textures, stones glimmer through, fish keep their own glyphs */
+      L = (0.30 * rr + 0.59 * gg + 0.11 * bb) / 255;
+      if (a > 0.5) {
+        ch = fishCh[idx];
+        glyR[idx] = rr * 1.32 + 8; glyG[idx] = gg * 1.30 + 8; glyB[idx] = bb * 1.25 + 8;
+      } else {
+        k = clamp(floor((L * 1.05 + cau * 0.10 * (0.4 + sunV[idx])) * 12), 0, 12);
+        ch = WRAMP[k];
+        if (a > 0 && fishCh[idx]) ch = fishCh[idx];
+        if (bed > 0.74 && v < 0.6 && ch !== ' ') ch = (i + j) & 1 ? 'o' : '°';
+        if (cau > 0.62 && sunV[idx] > 0.3) ch = cau > 0.88 ? '*' : '+';
+        if (glint > 0.35) ch = glint > 0.7 ? '*' : "'";
+        glyR[idx] = rr * 1.42 + 8; glyG[idx] = gg * 1.40 + 12; glyB[idx] = bb * 1.34 + 14;
+        if (a > 0 && ch === fishCh[idx]) { glyR[idx] = rr * 1.3; glyG[idx] = gg * 1.3; glyB[idx] = bb * 1.25; }
+      }
+      /* ripple crests: line segments that follow the wave fronts, bright on the crest, dark in the trough */
+      hh = hgt[idx]; gm = sqrt(gxA[idx] * gxA[idx] + gyA[idx] * gyA[idx]);
+      if (gm > 0.07) {
+        ang2 = atan2(gyA[idx], gxA[idx]) + PI * 0.5;
+        rcrest = clamp((gm - 0.05) * 2.6, 0, 1);
+        if (hh > 0) { rr += 34 * rcrest; gg += 44 * rcrest; bb += 40 * rcrest; ch = dirChar(ang2); glyR[idx] = rr * 1.3 + 40; glyG[idx] = gg * 1.3 + 46; glyB[idx] = bb * 1.25 + 50; }
+        else { rr *= 1 - 0.28 * rcrest; gg *= 1 - 0.24 * rcrest; bb *= 1 - 0.18 * rcrest; if (rcrest > 0.4) { ch = dirChar(ang2); glyR[idx] = rr * 1.8 + 8; glyG[idx] = gg * 1.8 + 12; glyB[idx] = bb * 1.8 + 16; } }
+      }
+      /* at night: stars reflected in the water */
+      if (nt > 0.05 && starV[idx] > 0.9955 && sunV[idx] < 0.5) {
+        sparkle = nt * (0.35 + 0.65 * (0.5 + 0.5 * sin(T * (0.8 + starV[idx] * 40) + starV[idx] * 900)));
+        ch = starV[idx] > 0.9985 ? '+' : '·';
+        glyR[idx] = mix(glyR[idx], 220, sparkle); glyG[idx] = mix(glyG[idx], 230, sparkle); glyB[idx] = mix(glyB[idx], 255, sparkle);
+      }
+      outR[idx] = rr; outG[idx] = gg; outB[idx] = bb; chr[idx] = ch;
+    }
+
+    /* things drifting in the water: pollen and fluff carried by a faint current */
+    for (k = 0; k < specks.length; k++) {
+      s = specks[k];
+      i = floor(s.x); j = floor(s.y / ar);
+      if (i < 0 || i >= cols || j < 0 || j >= rows) continue;
+      idx = j * cols + i;
+      if (covered[idx]) continue;
+      chr[idx] = '·'; a = 0.5 + 0.5 * sin(T * 1.3 + s.p);
+      glyR[idx] = mix(glyR[idx], 230, 0.35 * a + 0.2); glyG[idx] = mix(glyG[idx], 236, 0.35 * a + 0.2); glyB[idx] = mix(glyB[idx], 200, 0.3 * a + 0.1);
+    }
+  }
+
+  /* ---------- simulation step ---------- */
+  function simulate(dt) {
+    var k, s, f;
+    T += dt;
+    nextDrop -= dt;
+    if (nextDrop <= 0) {                                  // an insect or a falling drop
+      addRipple((0.12 + rng() * 0.76) * WW, (0.12 + rng() * 0.76) * HH, 0.35 + rng() * 0.45, 6.5 + rng() * 3);
+      nextDrop = (1.8 + rng() * 4.2) / Math.max(0.15, tune.ripples);
+    }
+    for (k = ripples.length - 1; k >= 0; k--) if (T - ripples[k].t0 > 9.5) ripples.splice(k, 1);
+    for (k = 0; k < fish.length; k++) stepFish(fish[k], dt, k);
+    for (k = 0; k < flowers.length; k++) { f = flowers[k]; f.ph += dt * tune.bloom / 125; }
+    for (k = 0; k < specks.length; k++) {
+      s = specks[k];
+      s.x += (0.55 + 0.4 * sin(T * 0.21 + s.p)) * s.s * dt; s.y += (0.25 + 0.3 * cos(T * 0.17 + s.p * 2)) * s.s * dt * ar * 0.5;
+      if (s.x > WW + 1) s.x = -1; if (s.y > HH + 1) s.y = -1; if (s.y < -2) s.y = HH;
+    }
+  }
+
+  /* ---------- put it on the screen ---------- */
+  var colorCache = new Array(262144);
+  function css(r, g, b) {
+    r = r < 0 ? 0 : r > 255 ? 255 : r; g = g < 0 ? 0 : g > 255 ? 255 : g; b = b < 0 ? 0 : b > 255 ? 255 : b;
+    var key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3), c = colorCache[key];
+    if (c === undefined) { c = 'rgb(' + ((r >> 3) << 3) + ',' + ((g >> 3) << 3) + ',' + ((b >> 3) << 3) + ')'; colorCache[key] = c; }
+    return c;
+  }
+  var tileSmooth = true;
+  function paint() {
+    var i, j, idx, data = tileImg.data, p = 0, ch, fs = Math.round(chh * 0.93 * dpr) / dpr;
+    for (idx = 0; idx < NC; idx++) {
+      data[p++] = outR[idx] < 0 ? 0 : outR[idx] > 255 ? 255 : outR[idx];
+      data[p++] = outG[idx] < 0 ? 0 : outG[idx] > 255 ? 255 : outG[idx];
+      data[p++] = outB[idx] < 0 ? 0 : outB[idx] > 255 ? 255 : outB[idx];
+      data[p++] = 255;
+    }
+    tctx.putImageData(tileImg, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = tileSmooth;
+    ctx.drawImage(tileEl, 0, 0, W, H);
+    ctx.font = fs + 'px ' + MONO;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    var last = '', st, dd;
+    for (j = 0; j < rows; j++) for (i = 0; i < cols; i++) {
+      idx = j * cols + i; ch = chr[idx];
+      if (ch === ' ' || ch === undefined) continue;
+      dd = abs(glyR[idx] - outR[idx]) + abs(glyG[idx] - outG[idx]) + abs(glyB[idx] - outB[idx]);
+      if (dd < 20) continue;                                   // too faint to see: not worth drawing
+      st = css(glyR[idx], glyG[idx], glyB[idx]);
+      if (st !== last) { ctx.fillStyle = st; last = st; }
+      ctx.fillText(ch, (i + 0.5) * cw, (j + 0.54) * chh);
+    }
+  }
+
+  var lastTs = 0, acc = 0, FRAME = 1 / 30, reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function frame(ts) {
+    var dt;
+    window.requestAnimationFrame(frame);
+    if (!lastTs) lastTs = ts;
+    dt = Math.min(0.1, (ts - lastTs) / 1000); lastTs = ts;
+    acc += dt;
+    if (acc < FRAME) return;
+    dt = Math.min(acc, 0.08); acc = 0;
+    night += (nightTarget - night) * Math.min(1, dt * 2.2);
+    if (abs(night - nightTarget) < 0.002) night = nightTarget;
+    nt = night * night * (3 - 2 * night);
+    simulate(dt * tune.speed * (reduce ? 0.5 : 1));
+    var t0 = performance.now();
+    renderFrame(); paint();
+    /* on a slow machine, quietly use fewer, larger characters so the motion stays smooth */
+    if (performance.now() - t0 > 34 && ts > 3000 && !document.hidden) slowFrames++; else if (slowFrames > 0) slowFrames--;
+    if (slowFrames > 45 && quality > 0.56 && !QS.get('detail')) { quality *= 0.86; slowFrames = 0; setup(); }
+  }
+  /* for test stills: ?skip=40 lets the pond run 40 seconds before the first picture */
+  window.__pond = { bench: function () { var a, b, k; for (k = 0; k < 6; k++) { renderFrame(); paint(); } a = performance.now(); for (k = 0; k < 10; k++) renderFrame(); b = performance.now(); for (k = 0; k < 10; k++) paint(); return { render: (b - a) / 10, paint: (performance.now() - b) / 10 }; },
+                     step: function (sec) { var n = Math.round(sec * 30), k; for (k = 0; k < n; k++) simulate(1 / 30); nt = night = nightTarget; renderFrame(); paint(); },
+                    set: function (o) { var k; for (k in o) tune[k] = o[k]; }, info: function () { return { cols: cols, rows: rows, T: T }; } };
+
+  /* a tap on the water drops a ripple, and the nearest koi comes to look */
+  pondEl.addEventListener('pointerdown', function (e) {
+    var x = e.clientX / W * WW, y = e.clientY / H * HH, k, f, d, best = 1e9, bf = null;
+    addRipple(x, y, 0.9, 8);
+    for (k = 0; k < fish.length; k++) { f = fish[k]; d = (f.x - x) * (f.x - x) + (f.y - y) * (f.y - y); if (d < best) { best = d; bf = f; } }
+    if (bf) { bf.a = atan2(y - bf.y, x - bf.x); bf.burst = 0.8; }
+  });
+  document.addEventListener('visibilitychange', function () { lastTs = 0; });
+  window.addEventListener('resize', function () { window.clearTimeout(window.__rz); window.__rz = window.setTimeout(setup, 120); });
+
+  /* ---------- day / night switch ---------- */
+  var sw = document.getElementById('switch');
+  function paintSwitch() {
+    sw.innerHTML = '';
+    [['day', 0], ['night', 1]].forEach(function (b) {
+      var el = document.createElement('button');
+      el.type = 'button'; el.textContent = b[0];
+      el.className = nightTarget === b[1] ? 'on' : '';
+      el.onclick = function () { setTheme(b[1]); };
+      sw.appendChild(el);
+    });
+  }
+  function setTheme(n) {
+    nightTarget = n;
+    try { window.localStorage.setItem(THEME_KEY, n ? 'night' : 'day'); } catch (e) {}
+    document.body.className = n ? 'night' : '';
+    document.querySelector('meta[name=theme-color]').setAttribute('content', n ? '#02060e' : '#06181a');
+    paintSwitch();
+  }
+
+  /* ---------- gear: the tune panel ---------- */
+  var gear = document.createElement('button');
+  gear.id = 'gear'; gear.type = 'button'; gear.title = 'Tune the pond';
+  gear.setAttribute('aria-label', 'Tune the pond'); gear.setAttribute('aria-expanded', 'false');
+  gear.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+    '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9"/></svg>';
+  document.body.appendChild(gear);
+
+  var panel = document.createElement('div');
+  panel.id = 'tune'; panel.hidden = true;
+  (function () {
+    var html = '<h2>Tune · pond</h2>';
+    CONTROLS.forEach(function (c) {
+      html += '<div class="ctl"><div class="top"><span>' + c.label + '</span><output id="o-' + c.k + '"></output></div>' +
+        '<input id="t-' + c.k + '" type="range" min="' + c.min + '" max="' + c.max + '" step="' + c.step + '">' +
+        (c.ends ? '<div class="ends"><span>' + c.ends[0] + '</span><span>' + c.ends[1] + '</span></div>' : '') + '</div>';
+    });
+    html += '<button type="button" class="reset" id="t-reset">reset the pond</button>';
+    panel.innerHTML = html;
+  })();
+  document.body.appendChild(panel);
+
+  function syncTune() {
+    CONTROLS.forEach(function (c) {
+      document.getElementById('t-' + c.k).value = tune[c.k];
+      document.getElementById('o-' + c.k).textContent = c.fmt(tune[c.k]);
+    });
+  }
+  var rebuildTimer = 0;
+  CONTROLS.forEach(function (c) {
+    document.getElementById('t-' + c.k).addEventListener('input', function (e) {
+      tune[c.k] = parseFloat(e.target.value);
+      saveTune(); syncTune();
+      if (c.k === 'detail') { window.clearTimeout(rebuildTimer); rebuildTimer = window.setTimeout(setup, 160); }
+      else if (c.k === 'koi') { window.clearTimeout(rebuildTimer); rebuildTimer = window.setTimeout(function () { makeFish(tune.koi); setup(); }, 120); }
+    });
+  });
+  document.getElementById('t-reset').onclick = function () {
+    var k; for (k in TUNE_DEFAULT) tune[k] = TUNE_DEFAULT[k];
+    saveTune(); syncTune(); makeFish(tune.koi); setup();
+  };
+  function openTune() { syncTune(); panel.hidden = false; gear.className = 'on'; gear.setAttribute('aria-expanded', 'true'); }
+  function closeTune() { panel.hidden = true; gear.className = ''; gear.setAttribute('aria-expanded', 'false'); }
+  gear.onclick = function () { if (panel.hidden) openTune(); else closeTune(); };
+  document.addEventListener('mousedown', function (e) {
+    if (!panel.hidden && !panel.contains(e.target) && !gear.contains(e.target)) closeTune();
+  });
+  document.addEventListener('touchstart', function (e) {
+    if (!panel.hidden && !panel.contains(e.target) && !gear.contains(e.target)) closeTune();
+  }, { passive: true });
+
+  /* ---------- keys: 1-4 open the spots, T day/night, Esc closes panels ---------- */
+  document.addEventListener('keydown', function (e) {
+    var tag = e.target && e.target.tagName, n;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!editor.hidden) { if (e.key === 'Escape') closeEditor(); return; }
+    if (!panel.hidden && e.key === 'Escape') { closeTune(); return; }
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.key >= '1' && e.key <= '4') { n = +e.key - 1; if (slots[n]) window.location.href = slots[n].url; }
+    else if (e.key === 't' || e.key === 'T') setTheme(nightTarget ? 0 : 1);
+  });
+
+  setTheme(nightTarget);
+  setup();
+  (function () {                                    // let the pond settle before the first picture
+    var skip = parseFloat(QS.get('skip') || '14'), k;
+    for (k = 0; k < Math.round(skip * 30); k++) simulate(1 / 30);
+  })();
+  window.requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
