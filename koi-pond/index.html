@@ -857,6 +857,25 @@
       }
       fishCh[idx] = ch;
     }
+    if (!shadowOnly) {                                   // barbels: a pair of short whiskers at the corners of the mouth
+      var hx = SP[0], hy = SP[1], dx0 = hx - SP[2], dy0 = hy - SP[3], dl = sqrt(dx0 * dx0 + dy0 * dy0) + 1e-6, sg, s, bl = f.Wd * 0.78, px, py, bi, bj, bidx, bx0, by0, nx0, ny0, ang;
+      dx0 /= dl; dy0 /= dl; nx0 = -dy0; ny0 = dx0;
+      for (sg = -1; sg <= 1; sg += 2) {
+        bx0 = hx + dx0 * f.Wd * 0.40 + nx0 * sg * f.Wd * 0.30; by0 = hy + dy0 * f.Wd * 0.40 + ny0 * sg * f.Wd * 0.30;
+        for (s = 0; s <= 1.001; s += 0.04) {
+          px = bx0 + dx0 * bl * 0.85 * s + nx0 * sg * bl * (0.20 * s + 0.45 * s * s) + 0.10 * bl * sin(f.ph * 1.1 + s * 3) * s * nx0 * sg;
+          py = by0 + dy0 * bl * 0.85 * s + ny0 * sg * bl * (0.20 * s + 0.45 * s * s) + 0.10 * bl * sin(f.ph * 1.1 + s * 3) * s * ny0 * sg;
+          bi = floor(px); bj = floor(py / ar);
+          if (bi < 0 || bi >= cols || bj < 0 || bj >= rows) continue;
+          bidx = bj * cols + bi;
+          if (fishA[bidx] > 0.9 && fishCh[bidx] && s < 0.12) continue;
+          ang = atan2(dy0 * (1 - s) + ny0 * sg * s * 0.9, dx0 * (1 - s) + nx0 * sg * s * 0.9);
+          fishR[bidx] = 236; fishG[bidx] = 222; fishB[bidx] = 190;
+          fishA[bidx] = 0.78; fishD[bidx] = clamp(depth * 0.42, 0, 0.4);
+          fishCh[bidx] = dirChar(ang);
+        }
+      }
+    }
   }
 
   /* ---------- lotus leaf ---------- */
