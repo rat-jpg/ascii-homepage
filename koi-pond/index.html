@@ -857,41 +857,6 @@
       }
       fishCh[idx] = ch;
     }
-    if (!shadowOnly) {                                   // eyes: a dark bead on each side of the head, with a tiny glint
-      var ex, ey, es, ei, ej, eidx, er = Math.max(f.Wd * 0.20, 0.85), edx = SP[0] - SP[2], edy = SP[1] - SP[3], edl = sqrt(edx * edx + edy * edy) + 1e-6, enx, eny, esg, ecx, ecy;
-      edx /= edl; edy /= edl; enx = -edy; eny = edx;
-      for (esg = -1; esg <= 1; esg += 2) {
-        ecx = SP[0] + edx * f.Wd * 0.04 + enx * esg * f.Wd * 0.44; ecy = SP[1] + edy * f.Wd * 0.04 + eny * esg * f.Wd * 0.44;
-        for (ej = floor((ecy - er) / ar); ej <= floor((ecy + er) / ar); ej++) for (ei = floor(ecx - er); ei <= floor(ecx + er); ei++) {
-          if (ei < 0 || ei >= cols || ej < 0 || ej >= rows) continue;
-          ex = ei + 0.5 - ecx; ey = (ej + 0.5) * ar - ecy; es = sqrt(ex * ex + ey * ey);
-          if (es > er) continue;
-          eidx = ej * cols + ei;
-          if (fishA[eidx] < 0.5) continue;                 // only on the head itself
-          fishR[eidx] = 14; fishG[eidx] = 12; fishB[eidx] = 18; fishA[eidx] = 0.97;
-          fishCh[eidx] = (ex < 0 && ey < 0 || es < er * 0.35) ? '°' : 'o';
-        }
-      }
-    }
-    if (!shadowOnly) {                                   // barbels: a pair of short whiskers at the corners of the mouth
-      var hx = SP[0], hy = SP[1], dx0 = hx - SP[2], dy0 = hy - SP[3], dl = sqrt(dx0 * dx0 + dy0 * dy0) + 1e-6, sg, s, bl = f.Wd * 0.46, px, py, bi, bj, bidx, bx0, by0, nx0, ny0, ang, bc;
-      dx0 /= dl; dy0 /= dl; nx0 = -dy0; ny0 = dx0;
-      for (sg = -1; sg <= 1; sg += 2) {
-        bx0 = hx + dx0 * f.Wd * 0.40 + nx0 * sg * f.Wd * 0.26; by0 = hy + dy0 * f.Wd * 0.40 + ny0 * sg * f.Wd * 0.26;
-        for (s = 0; s <= 1.001; s += 0.04) {
-          px = bx0 + dx0 * bl * 1.0 * s + nx0 * sg * bl * (0.22 * s + 0.20 * s * s) + 0.10 * bl * sin(f.ph * 1.1 + s * 3) * s * nx0 * sg;
-          py = by0 + dy0 * bl * 1.0 * s + ny0 * sg * bl * (0.22 * s + 0.20 * s * s) + 0.10 * bl * sin(f.ph * 1.1 + s * 3) * s * ny0 * sg;
-          bi = floor(px); bj = floor(py / ar);
-          if (bi < 0 || bi >= cols || bj < 0 || bj >= rows) continue;
-          bidx = bj * cols + bi;
-          if (fishA[bidx] > 0.9 && fishCh[bidx] && s < 0.12) continue;
-          ang = atan2(dy0 * (1 - s) + ny0 * sg * s * 0.9, dx0 * (1 - s) + nx0 * sg * s * 0.9);
-          bc = fishColor(f, 0.02, 0, 0, px, py); fishR[bidx] = bc[0] * 0.95; fishG[bidx] = bc[1] * 0.95; fishB[bidx] = bc[2] * 0.95;
-          fishA[bidx] = 0.78; fishD[bidx] = clamp(depth * 0.42, 0, 0.4);
-          fishCh[bidx] = dirChar(ang);
-        }
-      }
-    }
   }
 
   /* ---------- lotus leaf ---------- */
