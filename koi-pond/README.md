@@ -10,7 +10,7 @@ One file (`index.html`), no dependencies, no images. It also works opened straig
 - clear water: you see the pond bed through it, bent by the ripples, with koi shadows on the bed
 - a diagonal patch of sun (moonlight at night) that enters from the upper left and slowly drifts across the water
 - soft leaf shadows from outside the frame that sway in the breeze
-- day and night (buttons at the bottom, or press T). It starts in your system's light/dark setting.
+- day, night and dream (buttons at the bottom, or press T to cycle). Dream is a twilight mood: deeper greens and blues, a violet-pink light from the upper left, and little pink, lilac and aqua lights that drift and twinkle over the water. It starts in your system's light/dark setting.
 
 ## Controls
 - Gear (top right): time, sunlight, leaf shadows, ripples, number of koi, lotus bloom speed, sparkle on the water, zoom (how close the view feels), character size (more characters across = finer detail; 480 is the finest)
@@ -22,4 +22,4 @@ Chrome -> Settings -> On startup -> Open a specific page. Use a web address (for
 
 ## Make it yours
 Everything is in `index.html`. The layout of leaves and flowers is `LAYOUT_LEAVES` / `LAYOUT_FLOWERS`, the fish are `KOI`, the colours are `PAL`.
-Test stills: add `?theme=night&skip=40` (skip = seconds the pond runs first) or `?seed=3` for a different pond.
+Test stills: add `?theme=night|dream&skip=40` (skip = seconds the pond runs first) or `?seed=3` for a different pond.

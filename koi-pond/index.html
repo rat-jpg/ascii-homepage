@@ -23,6 +23,7 @@
   #pond { z-index: 1; display: block; touch-action: manipulation; }
   #scrim { z-index: 3; pointer-events: none;
     background: radial-gradient(ellipse 52% 44% at 50% 46%, rgba(2, 14, 16, 0.50), rgba(2, 14, 16, 0) 100%); }
+  body.dream #scrim { background: radial-gradient(ellipse 52% 44% at 50% 46%, rgba(8, 4, 24, 0.55), rgba(8, 4, 24, 0) 100%); }
   body.night #scrim { background: radial-gradient(ellipse 52% 44% at 50% 46%, rgba(1, 4, 10, 0.55), rgba(1, 4, 10, 0) 100%); }
   #msg { display: none; position: fixed; z-index: 6; left: 50%; top: 70px; transform: translateX(-50%); width: min(520px, calc(100vw - 32px));
     padding: 10px 14px; background: rgba(5, 8, 14, 0.85); border: 1px solid var(--edge); color: var(--dim);
@@ -127,6 +128,7 @@
     background: rgba(3, 6, 11, 0.94); border: 1px solid var(--edge); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
     -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: var(--ink); font: 12px/1.4 var(--mono); }
   body.night #tune { background: rgba(3, 6, 11, 0.94); }
+  body.dream #tune { background: rgba(8, 5, 22, 0.94); }
   #tune[hidden] { display: none; }
   #tune h2 { margin: 0 0 14px; font: 500 11px/1 var(--mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); }
   #tune .ctl { margin-bottom: 14px; }
@@ -494,15 +496,16 @@
   function saveTune() { try { window.localStorage.setItem(TUNE_KEY, JSON.stringify(tune)); } catch (e) {} }
 
   /* ---------- theme: day or night ---------- */
-  var night = 0, nightTarget = 0, nt = 0;
+  var night = 0, nightTarget = 0, nt = 0, dream = 0, dreamTarget = 0, dm = 0;   // dm: how far into the dream palette (eased)
   (function () {
     var saved = null, q = QS.get('theme');
     try { saved = window.localStorage.getItem(THEME_KEY); } catch (e) {}
-    if (q === 'night' || q === 'day') saved = q;
-    if (saved !== 'night' && saved !== 'day')
+    if (q === 'night' || q === 'day' || q === 'dream') saved = q;
+    if (saved !== 'night' && saved !== 'day' && saved !== 'dream')
       saved = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'night' : 'day';
-    nightTarget = saved === 'night' ? 1 : 0;
-    night = nightTarget; nt = night;
+    nightTarget = (saved === 'night' || saved === 'dream') ? 1 : 0;
+    dreamTarget = saved === 'dream' ? 1 : 0;
+    night = nightTarget; nt = night; dream = dreamTarget; dm = dream;
   })();
 
   /* ---------- palettes, blended between day (0) and night (1) every frame ---------- */
@@ -517,10 +520,16 @@
     leafB:  [[78, 124, 64],  [38, 88, 96]],     // lotus leaf, lit
     bg:     [[6, 24, 26],    [2, 6, 14]]
   };
+  /* the third mood: a dreamy twilight, deep greens and blues under a violet-pink light */
+  var DREAM = {
+    tint: [16, 86, 114], silt: [6, 22, 44], pebble: [60, 92, 134], sun: [255, 176, 226], caus: [190, 170, 255],
+    amb: 0.50, leafA: [8, 54, 56], leafB: [34, 126, 112], bg: [8, 6, 28]
+  };
   var C = {};
   function blendPalette() {
     var k;
     for (k in PAL) C[k] = (typeof PAL[k][0] === 'number') ? mix(PAL[k][0], PAL[k][1], nt) : mix3(PAL[k][0], PAL[k][1], nt);
+    if (dm > 0.001) for (k in DREAM) C[k] = (typeof DREAM[k] === 'number') ? mix(C[k], DREAM[k], dm) : mix3(C[k], DREAM[k], dm);
   }
 
   /* ---------- the grid ---------- */
@@ -534,7 +543,7 @@
 
   /* ---------- things on the pond ---------- */
   var T = 0;                                  // pond time, seconds
-  var leaves = [], flowers = [], fish = [], ripples = [], specks = [];
+  var leaves = [], flowers = [], fish = [], ripples = [], specks = [], motes = [];
   var LAYOUT_LEAVES = [                       // x, y (0..1), radius (share of the pond's size), rotation, notch direction
     [0.105, 0.815, 0.148, 0.4, 2.2], [0.285, 0.945, 0.098, 1.9, 0.6], [0.030, 0.545, 0.086, 3.1, 4.0],
     [0.925, 0.120, 0.124, 5.0, 3.4], [0.790, 0.020, 0.088, 0.9, 1.1], [0.972, 0.425, 0.074, 2.6, 5.2],
@@ -601,11 +610,17 @@
       f.x *= WW / prevW; f.y *= HH / prevH;
     });
     fish.forEach(function (f) { f.L = f.fl * U * tune.zoom; f.seg = f.L / (NSEG - 1); f.Wd = f.L * 0.12; });
-    makeSpecks();
+    makeSpecks(); makeMotes();
     buildBranches();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
+  /* dream mode: little lights that drift over the pond and twinkle in pink, lilac and aqua */
+  function makeMotes() {
+    var i, n = Math.round(cols * rows / 55);
+    motes.length = 0;
+    for (i = 0; i < n; i++) motes.push({ x: rng() * WW, y: rng() * HH, s: 0.3 + rng() * 0.9, p: rng() * 6.283, r: 0.5 + rng() * 2.0, h: rng() });
+  }
   function makeSpecks() {
     var i, n = Math.round(60 * (WW * HH) / (240 * 134) / (UK * UK));
     specks.length = 0;
@@ -957,7 +972,7 @@
       col = mix3(baseC, tipC, clamp(tipM + edge * 0.22, 0, 1));
       var mid = abs(lat) < 0.035 * len + 0.1;
       if (mid) { col = mix3(col, [255, 255, 255], 0.35); }
-      var glow = 1 + night * 0.38;                                   // the flowers glow a little at night
+      var glow = 1 + night * 0.38 + dm * 0.3;                                   // the flowers glow a little at night
       var litv = C.amb * 0.55 + 0.45 + sunB * 0.9 - folV[idx] * 0.18;
       outR[idx] = col[0] * shade * litv * glow; outG[idx] = col[1] * shade * litv * glow; outB[idx] = col[2] * shade * litv * glow;
       lum = clamp((col[0] * 0.3 + col[1] * 0.59 + col[2] * 0.11) / 255 * shade * litv, 0, 0.999);
@@ -1056,7 +1071,7 @@
         q, fx, fy, wx, wy, v, cA, cB, cC, c0;
     var sunC = 0.06 * U + 0.19 * U * sin(T * 0.052 - 0.7) + 0.03 * U * sin(T * 0.021 + 2);
     var sunBreath = 0.88 + 0.12 * sin(T * 0.17);
-    sunK = tune.sun * mix(1.0, 0.62, nt) * sunBreath; shK = tune.shade * mix(1.0, 0.65, nt);
+    sunK = tune.sun * mix(1.0, 0.62, nt) * (1 + 0.25 * dm) * sunBreath; shK = tune.shade * mix(1.0, 0.65, nt);
     blendPalette();
 
     var P0 = performance.now(), P1, P2, P3;
@@ -1151,6 +1166,10 @@
       hsw = shd[idx] * (0.45 + 0.55 * Math.min(1, amb + sunV[idx] * 1.6));
       rr *= 1 - hsw; gg *= 1 - hsw; bb *= 1 - hsw * 0.9;
       v = 1 - 0.30 * pow(Math.max(abs(x / WW - 0.5), abs(y / HH - 0.5)) * 2, 2.4); rr *= v; gg *= v; bb *= v;
+      if (dm > 0.001) {                                      // a slow wash of violet-pink light over blue-green water
+        wx = x / WW * 0.62 + y / HH * 0.38 + 0.12 * sin(T * 0.05 + x / WW * 3.1);
+        rr += dm * (42 * (1 - wx) * (1 - wx) + 9 * wx); gg += dm * (2 + 4 * wx); bb += dm * (20 * (1 - wx) + 18 * wx);
+      }
       /* light: ambient + the sun patch + the dancing caustic network */
       cau = cauA[idx];
       light = amb * (1 - folV[idx] * 0.7) + sunV[idx] * 1.45;
@@ -1185,10 +1204,10 @@
         else { rr *= 1 - 0.28 * rcrest; gg *= 1 - 0.24 * rcrest; bb *= 1 - 0.18 * rcrest; if (rcrest > 0.4) { ch = dirChar(ang2); glyR[idx] = rr * 1.8 + 8; glyG[idx] = gg * 1.8 + 12; glyB[idx] = bb * 1.8 + 16; } }
       }
       /* at night: stars reflected in the water */
-      if (nt > 0.05 && starV[idx] > 0.9955 && sunV[idx] < 0.5) {
+      if (nt > 0.05 && starV[idx] > 0.9955 - 0.0035 * dm && sunV[idx] < 0.5) {
         sparkle = nt * (0.35 + 0.65 * (0.5 + 0.5 * sin(T * (0.8 + starV[idx] * 40) + starV[idx] * 900)));
         ch = starV[idx] > 0.9985 ? '+' : '·';
-        glyR[idx] = mix(glyR[idx], 220, sparkle); glyG[idx] = mix(glyG[idx], 230, sparkle); glyB[idx] = mix(glyB[idx], 255, sparkle);
+        glyR[idx] = mix(glyR[idx], mix(220, 255, dm), sparkle); glyG[idx] = mix(glyG[idx], mix(230, 190, dm), sparkle); glyB[idx] = mix(glyB[idx], 255, sparkle);
       }
       outR[idx] = rr; outG[idx] = gg; outB[idx] = bb; chr[idx] = ch;
     }
@@ -1204,6 +1223,27 @@
       chr[idx] = '·'; a = 0.5 + 0.5 * sin(T * 1.3 + s.p);
       glyR[idx] = mix(glyR[idx], 230, 0.35 * a + 0.2); glyG[idx] = mix(glyG[idx], 236, 0.35 * a + 0.2); glyB[idx] = mix(glyB[idx], 200, 0.3 * a + 0.1);
     }
+    if (dm > 0.01) {
+      var mo, tw, mc, mr, mg, mb, di2, dj2, gi, gj, fall2;
+      for (k = 0; k < motes.length; k++) {
+        mo = motes[k];
+        tw = Math.max(0, sin(T * mo.r + mo.p)); tw = tw * tw * tw * dm;
+        if (tw < 0.05) continue;
+        i = floor(mo.x); j = floor(mo.y / ar);
+        if (i < 0 || i >= cols || j < 0 || j >= rows) continue;
+        idx = j * cols + i;
+        if (covered[idx]) continue;
+        if (mo.h < 0.45) { mr = 255; mg = 170; mb = 226; } else if (mo.h < 0.78) { mr = 196; mg = 164; mb = 255; } else { mr = 150; mg = 232; mb = 255; }
+        chr[idx] = tw > 0.72 ? '+' : (tw > 0.34 && mo.h > 0.9 ? '*' : '·');
+        glyR[idx] = mix(glyR[idx], mr, 0.95 * Math.min(1, tw + 0.2)); glyG[idx] = mix(glyG[idx], mg, 0.95 * Math.min(1, tw + 0.2)); glyB[idx] = mix(glyB[idx], mb, 0.95 * Math.min(1, tw + 0.2));
+        for (dj2 = -1; dj2 <= 1; dj2++) for (di2 = -1; di2 <= 1; di2++) {      // a little glow in the water around each light
+          gi = i + di2; gj = j + dj2;
+          if (gi < 0 || gi >= cols || gj < 0 || gj >= rows) continue;
+          fall2 = (di2 || dj2 ? 0.16 : 0.42) * tw;
+          outR[gj * cols + gi] += mr * fall2 * 0.5; outG[gj * cols + gi] += mg * fall2 * 0.5; outB[gj * cols + gi] += mb * fall2 * 0.5;
+        }
+      }
+    }
   }
 
   /* ---------- simulation step ---------- */
@@ -1218,6 +1258,11 @@
     for (k = ripples.length - 1; k >= 0; k--) if (T - ripples[k].t0 > 9.5) ripples.splice(k, 1);
     for (k = 0; k < fish.length; k++) stepFish(fish[k], dt, k);
     for (k = 0; k < flowers.length; k++) { f = flowers[k]; f.ph += dt * tune.bloom / 125; }
+    for (k = 0; k < motes.length; k++) {
+      s = motes[k];
+      s.x += (0.30 + 0.5 * sin(T * 0.13 + s.p)) * s.s * dt * UK; s.y += (-0.2 + 0.5 * cos(T * 0.11 + s.p * 2)) * s.s * dt * ar * 0.5 * UK;
+      if (s.x > WW + 1) s.x = -1; if (s.x < -2) s.x = WW; if (s.y > HH + 1) s.y = -1; if (s.y < -2) s.y = HH;
+    }
     for (k = 0; k < specks.length; k++) {
       s = specks[k];
       s.x += (0.55 + 0.4 * sin(T * 0.21 + s.p)) * s.s * dt * UK; s.y += (0.25 + 0.3 * cos(T * 0.17 + s.p * 2)) * s.s * dt * ar * 0.5 * UK;
@@ -1324,6 +1369,9 @@
     night += (nightTarget - night) * Math.min(1, dt * 2.2);
     if (abs(night - nightTarget) < 0.002) night = nightTarget;
     nt = night * night * (3 - 2 * night);
+    dream += (dreamTarget - dream) * Math.min(1, dt * 2.2);
+    if (abs(dream - dreamTarget) < 0.002) dream = dreamTarget;
+    dm = dream * dream * (3 - 2 * dream);
     simulate(dt * tune.speed * (reduce ? 0.5 : 1));
     var t0 = performance.now();
     renderFrame(); paint();
@@ -1333,7 +1381,7 @@
   }
   /* for test stills: ?skip=40 lets the pond run 40 seconds before the first picture */
   window.__pond = { bench: function () { window.__prof = null; var a, b, k; for (k = 0; k < 6; k++) { renderFrame(); paint(); } a = performance.now(); for (k = 0; k < 10; k++) renderFrame(); b = performance.now(); for (k = 0; k < 10; k++) paint(); return { render: (b - a) / 10, paint: (performance.now() - b) / 10 }; },
-                     step: function (sec) { var n = Math.round(sec * 30), k; for (k = 0; k < n; k++) simulate(1 / 30); nt = night = nightTarget; renderFrame(); paint(); },
+                     step: function (sec) { var n = Math.round(sec * 30), k; for (k = 0; k < n; k++) simulate(1 / 30); nt = night = nightTarget; dm = dream = dreamTarget; renderFrame(); paint(); },
                     set: function (o) { var k; for (k in o) tune[k] = o[k]; }, info: function () { return { cols: cols, rows: rows, T: T }; } };
 
   /* a tap on the water drops a ripple, and the nearest koi comes to look */
@@ -1350,19 +1398,20 @@
   var sw = document.getElementById('switch');
   function paintSwitch() {
     sw.innerHTML = '';
-    [['day', 0], ['night', 1]].forEach(function (b) {
+    [['day', 0], ['night', 1], ['dream', 2]].forEach(function (b) {
       var el = document.createElement('button');
       el.type = 'button'; el.textContent = b[0];
-      el.className = nightTarget === b[1] ? 'on' : '';
+      el.className = themeIdx() === b[1] ? 'on' : '';
       el.onclick = function () { setTheme(b[1]); };
       sw.appendChild(el);
     });
   }
+  function themeIdx() { return dreamTarget ? 2 : nightTarget ? 1 : 0; }
   function setTheme(n) {
-    nightTarget = n;
-    try { window.localStorage.setItem(THEME_KEY, n ? 'night' : 'day'); } catch (e) {}
-    document.body.className = n ? 'night' : '';
-    document.querySelector('meta[name=theme-color]').setAttribute('content', n ? '#02060e' : '#06181a');
+    nightTarget = n >= 1 ? 1 : 0; dreamTarget = n === 2 ? 1 : 0;
+    try { window.localStorage.setItem(THEME_KEY, ['day', 'night', 'dream'][n]); } catch (e) {}
+    document.body.className = ['', 'night', 'night dream'][n];
+    document.querySelector('meta[name=theme-color]').setAttribute('content', ['#06181a', '#02060e', '#080620'][n]);
     paintSwitch();
   }
 
@@ -1426,10 +1475,10 @@
     if (!panel.hidden && e.key === 'Escape') { closeTune(); return; }
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (e.key >= '1' && e.key <= '4') { n = +e.key - 1; if (slots[n]) window.location.href = slots[n].url; }
-    else if (e.key === 't' || e.key === 'T') setTheme(nightTarget ? 0 : 1);
+    else if (e.key === 't' || e.key === 'T') setTheme((themeIdx() + 1) % 3);
   });
 
-  setTheme(nightTarget);
+  setTheme(themeIdx());
   setup();
   (function () {                                    // let the pond settle before the first picture
     var skip = parseFloat(QS.get('skip') || '14'), k;
