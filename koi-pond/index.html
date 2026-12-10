@@ -471,14 +471,15 @@
 
   /* ---------- the controls ---------- */
   var TUNE_KEY = 'koiPondTune', THEME_KEY = 'koiPondTheme';
-  var TUNE_DEFAULT = { speed: 1, sun: 1, shade: 1, ripples: 1, koi: 7, detail: 270, bloom: 1 };
+  var TUNE_DEFAULT = { speed: 1, sun: 1, shade: 1, ripples: 1, koi: 8, detail: 290, bloom: 1, zoom: 0.74 };
   var CONTROLS = [
     { k: 'speed', label: 'Time', min: 0.2, max: 2, step: 0.05, ends: ['still', 'brisk'], fmt: function (v) { return '×' + v.toFixed(2); } },
     { k: 'sun', label: 'Sunlight', min: 0, max: 1.5, step: 0.05, fmt: function (v) { return v < 0.05 ? 'off' : Math.round(v * 100) + '%'; } },
     { k: 'shade', label: 'Leaf shadows', min: 0, max: 1.5, step: 0.05, fmt: function (v) { return v < 0.05 ? 'off' : Math.round(v * 100) + '%'; } },
     { k: 'ripples', label: 'Ripples', min: 0, max: 2, step: 0.1, ends: ['calm', 'busy'], fmt: function (v) { return v < 0.05 ? 'none' : '×' + v.toFixed(1); } },
-    { k: 'koi', label: 'Koi', min: 3, max: 9, step: 1, fmt: function (v) { return String(v); } },
+    { k: 'koi', label: 'Koi', min: 3, max: 12, step: 1, fmt: function (v) { return String(v); } },
     { k: 'bloom', label: 'Lotus bloom speed', min: 0, max: 3, step: 0.1, ends: ['frozen', 'quick'], fmt: function (v) { return v < 0.05 ? 'paused' : '×' + v.toFixed(1); } },
+    { k: 'zoom', label: 'Zoom', min: 0.45, max: 1.3, step: 0.01, ends: ['far', 'close'], fmt: function (v) { return v < 0.6 ? 'wide view' : v > 1.0 ? 'close up' : '×' + v.toFixed(2); } },
     { k: 'detail', label: 'Detail', min: 140, max: 340, step: 10, ends: ['chunky', 'fine'], fmt: function (v) { return v + ' across'; } }
   ];
   var tune = {};
@@ -486,8 +487,8 @@
     var k, saved = null;
     try { saved = JSON.parse(window.localStorage.getItem(TUNE_KEY) || 'null'); } catch (e) {}
     for (k in TUNE_DEFAULT) tune[k] = (saved && typeof saved[k] === 'number' && isFinite(saved[k])) ? saved[k] : TUNE_DEFAULT[k];
-    if (QS.get('koi')) tune.koi = clamp(parseInt(QS.get('koi'), 10) || 7, 3, 9);
-    if (QS.get('detail')) tune.detail = clamp(parseInt(QS.get('detail'), 10) || 270, 100, 420);
+    if (QS.get('koi')) tune.koi = clamp(parseInt(QS.get('koi'), 10) || 8, 3, 12);
+    if (QS.get('detail')) tune.detail = clamp(parseInt(QS.get('detail'), 10) || 290, 100, 420);
   })();
   function saveTune() { try { window.localStorage.setItem(TUNE_KEY, JSON.stringify(tune)); } catch (e) {} }
 
@@ -543,8 +544,9 @@
     [0.958, 0.515, 0.045, 1, 0.27], [0.735, 0.800, 0.040, 0, 0.88]
   ];
   var KOI = [                                 // kind, length (share of pond), seed
-    ['kohaku', 0.27, 1], ['sanke', 0.225, 2], ['ogon', 0.20, 3], ['hi', 0.185, 4],
-    ['showa', 0.215, 5], ['tancho', 0.16, 6], ['shiro', 0.175, 7], ['kohaku', 0.14, 8], ['ogon', 0.15, 9]
+    ['kohaku', 0.27, 1], ['sanke', 0.225, 2], ['ogon', 0.20, 3], ['hi', 0.20, 4],
+    ['showa', 0.215, 5], ['tancho', 0.18, 6], ['shiro', 0.19, 7], ['kohaku', 0.17, 8], ['ogon', 0.18, 9],
+    ['sanke', 0.19, 10], ['hi', 0.17, 11], ['shiro', 0.2, 12]
   ];
   var NSEG = 14;
 
@@ -587,15 +589,15 @@
         flowers.push({ fx: F[0], fy: F[1], fr: F[2], kind: F[3], ph: F[4], rot: rng() * TAU, bob: rng() * 6, x: 0, y: 0, R: 0, id: k });
       });
     }
-    leaves.forEach(function (L) { L.x = L.fx * WW; L.y = L.fy * HH; L.R = L.fr * U; });
-    flowers.forEach(function (F) { F.x = F.fx * WW; F.y = F.fy * HH; F.R = F.fr * U; });
+    leaves.forEach(function (L) { L.x = L.fx * WW; L.y = L.fy * HH; L.R = L.fr * U * tune.zoom; });
+    flowers.forEach(function (F) { F.x = F.fx * WW; F.y = F.fy * HH; F.R = F.fr * U * tune.zoom; });
 
     if (!fish.length) makeFish(tune.koi);
     else if (prevW) fish.forEach(function (f) {
       var k; for (k = 0; k < NSEG; k++) { f.px[k] *= WW / prevW; f.py[k] *= HH / prevH; }
       f.x *= WW / prevW; f.y *= HH / prevH;
     });
-    fish.forEach(function (f) { f.L = f.fl * U; f.seg = f.L / (NSEG - 1); f.Wd = f.L * 0.12; });
+    fish.forEach(function (f) { f.L = f.fl * U * tune.zoom; f.seg = f.L / (NSEG - 1); f.Wd = f.L * 0.12; });
     makeSpecks();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
@@ -615,7 +617,7 @@
       f = { kind: d[0], fl: d[1], seed: d[2] * 13.7, x: (0.22 + rng() * 0.56) * WW, y: (0.2 + rng() * 0.6) * HH,
             a: rng() * TAU, sp: 5 + rng() * 3, tsp: 6, turn: 0, tturn: 0, ph: rng() * 6, depth: 0.25 + rng() * 0.35,
             rise: 0, nextRise: 12 + rng() * 25, burst: 0, nextBurst: 6 + rng() * 14, px: [], py: [], L: 0, seg: 0, Wd: 0, wob: rng() * 100 };
-      f.L = f.fl * U; f.seg = f.L / (NSEG - 1);
+      f.L = f.fl * U * tune.zoom; f.seg = f.L / (NSEG - 1);
       for (k = 0; k < NSEG; k++) { f.px.push(f.x - cos(f.a) * f.seg * k); f.py.push(f.y - sin(f.a) * f.seg * k); }
       fish.push(f);
     }
@@ -626,7 +628,7 @@
     f.nextBurst -= dt; f.nextRise -= dt;
     if (f.nextBurst <= 0) { f.burst = 1.1; f.nextBurst = 9 + rng() * 22; }
     if (f.burst > 0) f.burst -= dt;
-    f.tsp = (4.6 + 3.4 * (0.5 + 0.5 * sin(T * 0.11 + f.seed))) * (f.fl / 0.15 * 0.5 + 0.62) + (f.burst > 0 ? 9 : 0);
+    f.tsp = ((4.6 + 3.4 * (0.5 + 0.5 * sin(T * 0.11 + f.seed))) * (f.fl / 0.15 * 0.5 + 0.62) + (f.burst > 0 ? 9 : 0)) * (0.6 + 0.4 * tune.zoom / 0.74);
     f.sp += (f.tsp - f.sp) * Math.min(1, dt * (f.burst > 0 ? 3.5 : 0.8));
 
     /* wander: the turn rate itself drifts slowly, so paths are long unhurried curves */
@@ -674,6 +676,7 @@
 
   /* ---------- ripples ---------- */
   function addRipple(x, y, amp, lam) {
+    lam *= clamp(tune.zoom / 0.74, 0.65, 1.4);
     ripples.push({ x: x, y: y, t0: T, amp: amp, lam: lam, c: lam * 2.1 });
     if (ripples.length > 16) ripples.shift();
   }
@@ -771,7 +774,7 @@
     spineOf(f, SP);
     if (shadowOnly) {
       depth = f.depth + (f.rise > 0 ? -0.2 * sin(clamp(f.rise / 3.2, 0, 1) * PI) : 0);
-      sx = (4.0 + depth * 9) * SDX; sy = (4.0 + depth * 9) * SDY;
+      sx = (4.0 + depth * 9) * SDX * (tune.zoom / 0.74); sy = (4.0 + depth * 9) * SDY * (tune.zoom / 0.74);
       for (i = 0; i < NSEG; i++) { SP2[i * 2] = SP[i * 2] + sx; SP2[i * 2 + 1] = SP[i * 2 + 1] + sy; }
     }
     for (i = 0; i < NSEG; i++) {
@@ -1038,6 +1041,7 @@
 
     /* pass B: the water, cell by cell */
     var tint = C.tint, silt = C.silt, peb = C.pebble, sn = C.sun, cs = C.caus, amb = C.amb;
+    var zi = clamp(0.74 / tune.zoom, 0.7, 1.7);
     var rr, gg, bb, bed, sd, light, cau, gm, L, ch, a, haze, ox, oy, bi, bx, by, glint, hsw, nxg, nyg, ang2, rcrest, sparkle;
     for (j = 0; j < rows; j++) for (i = 0; i < cols; i++) {
       idx = j * cols + i;
@@ -1064,7 +1068,7 @@
       rr *= 1 - hsw; gg *= 1 - hsw; bb *= 1 - hsw * 0.9;
       v = 1 - 0.30 * pow(Math.max(abs(x / WW - 0.5), abs(y / HH - 0.5)) * 2, 2.4); rr *= v; gg *= v; bb *= v;
       /* light: ambient + the sun patch + the dancing caustic network */
-      cau = caustic(x + ox * 1.6, y + oy * 1.6, T);
+      cau = caustic((x + ox * 1.6) * zi, (y + oy * 1.6) * zi, T);
       light = amb * (1 - folV[idx] * 0.7) + sunV[idx] * 1.15;
       rr = rr * (0.55 + light * 0.95) + sn[0] * sunV[idx] * 0.24 + cs[0] * cau * (0.04 + 0.42 * sunV[idx]) * (1 - hsw * 0.5);
       gg = gg * (0.55 + light * 0.95) + sn[1] * sunV[idx] * 0.22 + cs[1] * cau * (0.04 + 0.42 * sunV[idx]) * (1 - hsw * 0.5);
@@ -1258,7 +1262,7 @@
     document.getElementById('t-' + c.k).addEventListener('input', function (e) {
       tune[c.k] = parseFloat(e.target.value);
       saveTune(); syncTune();
-      if (c.k === 'detail') { window.clearTimeout(rebuildTimer); rebuildTimer = window.setTimeout(setup, 160); }
+      if (c.k === 'detail' || c.k === 'zoom') { window.clearTimeout(rebuildTimer); rebuildTimer = window.setTimeout(setup, 160); }
       else if (c.k === 'koi') { window.clearTimeout(rebuildTimer); rebuildTimer = window.setTimeout(function () { makeFish(tune.koi); setup(); }, 120); }
     });
   });

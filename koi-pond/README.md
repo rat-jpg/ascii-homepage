@@ -4,7 +4,7 @@ A Chrome home page: a living koi pond drawn entirely in text characters, with a 
 One file (`index.html`), no dependencies, no images. It also works opened straight from disk.
 
 ## What is in the pond
-- 7 koi (3 to 9 in the gear panel) that swim in long curves, keep apart from each other, and now and then rise to the surface
+- 8 koi (3 to 12 in the gear panel) that swim in long curves, keep apart from each other, and now and then rise to the surface
 - lotus leaves along the edges and in a few spots, lotus flowers that bloom and close over about two minutes
 - ripples from raindrops, rising koi, and your clicks (click or tap the water)
 - clear water: you see the pond bed through it, bent by the ripples, with koi shadows on the bed
@@ -13,7 +13,7 @@ One file (`index.html`), no dependencies, no images. It also works opened straig
 - day and night (buttons at the bottom, or press T). It starts in your system's light/dark setting.
 
 ## Controls
-- Gear (top right): time, sunlight, leaf shadows, ripples, number of koi, lotus bloom speed, detail
+- Gear (top right): time, sunlight, leaf shadows, ripples, number of koi, lotus bloom speed, zoom (how close the view feels), detail
 - Links: hover a tile and click "edit", or click "+" to add one. Keys 1-4 open them.
 - If the page feels slow on your computer it lowers its own detail automatically.
 
