@@ -539,9 +539,9 @@
     [0.925, 0.120, 0.124, 5.0, 3.4], [0.790, 0.020, 0.088, 0.9, 1.1], [0.972, 0.425, 0.074, 2.6, 5.2],
     [0.715, 0.875, 0.072, 4.2, 2.6], [0.470, 0.080, 0.050, 1.1, 0.3], [0.640, 0.590, 0.040, 3.6, 4.6]
   ];
-  var LAYOUT_FLOWERS = [                      // x, y, radius, kind (0 pink, 1 ivory), bloom phase 0..1
-    [0.150, 0.735, 0.078, 0, 0.44], [0.890, 0.205, 0.068, 1, 0.58], [0.318, 0.855, 0.044, 0, 0.07],
-    [0.958, 0.515, 0.045, 1, 0.27], [0.735, 0.800, 0.040, 0, 0.88]
+  var LAYOUT_FLOWERS = [                      // which leaf it sits on, offset from the leaf's middle (in leaf radii), radius, kind (0 pink, 1 ivory), bloom phase 0..1
+    [0, 0.40, -0.40, 0.078, 0, 0.44], [3, -0.34, 0.46, 0.068, 1, 0.58], [1, 0.34, -0.40, 0.044, 0, 0.07],
+    [5, -0.18, 0.40, 0.045, 1, 0.27], [6, 0.28, -0.34, 0.040, 0, 0.88]
   ];
   var KOI = [                                 // kind, length (share of pond), seed
     ['kohaku', 0.27, 1], ['sanke', 0.225, 2], ['ogon', 0.20, 3], ['hi', 0.20, 4],
@@ -586,11 +586,11 @@
         leaves.push({ fx: L[0], fy: L[1], fr: L[2], rot: L[3], notch: L[4], spin: (rng() - 0.5) * 0.02, ph: rng() * 6, x: 0, y: 0, R: 0, id: k });
       });
       LAYOUT_FLOWERS.forEach(function (F, k) {
-        flowers.push({ fx: F[0], fy: F[1], fr: F[2], kind: F[3], ph: F[4], rot: rng() * TAU, bob: rng() * 6, x: 0, y: 0, R: 0, id: k });
+        flowers.push({ leaf: F[0], ox: F[1], oy: F[2], fr: F[3], kind: F[4], ph: F[5], rot: rng() * TAU, bob: rng() * 6, x: 0, y: 0, R: 0, id: k });
       });
     }
     leaves.forEach(function (L) { L.x = L.fx * WW; L.y = L.fy * HH; L.R = L.fr * U * tune.zoom; });
-    flowers.forEach(function (F) { F.x = F.fx * WW; F.y = F.fy * HH; F.R = F.fr * U * tune.zoom; });
+    flowers.forEach(function (F) { var L = leaves[F.leaf]; F.x = L.x + F.ox * L.R; F.y = L.y + F.oy * L.R; F.R = F.fr * U * tune.zoom; });
 
     if (!fish.length) makeFish(tune.koi);
     else if (prevW) fish.forEach(function (f) {
@@ -910,7 +910,7 @@
     var o = openOf(F.ph), pad = F.R * 1.1 + 2, c0 = Math.max(0, floor(F.x - pad)), c1 = Math.min(cols - 1, floor(F.x + pad));
     var r0 = Math.max(0, floor((F.y - pad) / ar)), r1 = Math.min(rows - 1, floor((F.y + pad) / ar));
     var i, j, x, y, idx, dx, dy, r, ang, k, R, n, len, da, along, lat, xx, hw, hit, aj, col, tipC, baseC, shade, ch, lum, tipAmt;
-    var scale = 0.55 + 0.45 * o, cx = F.x + sin(T * 0.23 + F.bob) * 0.25, cy = F.y + cos(T * 0.19 + F.bob) * 0.2, sunB;
+    var LF = leaves[F.leaf], scale = 0.55 + 0.45 * o, cx = F.x + sin(T * 0.31 + LF.ph) * 0.35, cy = F.y + cos(T * 0.27 + LF.ph * 1.3) * 0.25, sunB;
     baseC = F.kind === 0 ? [252, 236, 236] : [252, 248, 236];
     tipC = F.kind === 0 ? [234, 98, 146] : [246, 196, 188];
     tipAmt = F.kind === 0 ? 1.0 : 0.75;
