@@ -528,7 +528,7 @@
   var tileEl = document.createElement('canvas'), tctx = tileEl.getContext('2d');
   var W = 0, H = 0, dpr = 1, cols = 0, rows = 0, cw = 0, chh = 0, ar = 2, WW = 0, HH = 0, U = 1, NC = 0;
   var tileImg = null, quality = 1, slowFrames = 0, UK = 1;   // UK: how much finer the grid is than the 290-across reference, so patterns keep their look at any character size
-  var sunV, folV, hgt, gxA, gyA, shd, fishA, fishR, fishG, fishB, fishCh, fishD, covered,
+  var oxA, oyA, cauA, glA, sunV, folV, hgt, gxA, gyA, shd, fishA, fishR, fishG, fishB, fishCh, fishD, covered,
       outR, outG, outB, glyR, glyG, glyB, chr, bedTex, depthBlot, starV;
   var MONO = 'ui-monospace, "Geist Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace';
 
@@ -563,6 +563,7 @@
     chh = H / rows; ar = chh / cw;
     WW = cols; HH = rows * ar; U = sqrt(WW * HH); NC = cols * rows;
 
+    oxA = new Float32Array(NC); oyA = new Float32Array(NC); cauA = new Float32Array(NC); glA = new Float32Array(NC);
     sunV = new Float32Array(NC); folV = new Float32Array(NC); hgt = new Float32Array(NC);
     gxA = new Float32Array(NC); gyA = new Float32Array(NC); shd = new Float32Array(NC);
     fishA = new Float32Array(NC); fishR = new Float32Array(NC); fishG = new Float32Array(NC); fishB = new Float32Array(NC);
@@ -999,25 +1000,38 @@
     sunK = tune.sun * mix(1.0, 0.62, nt) * sunBreath; shK = tune.shade * mix(1.0, 0.65, nt);
     blendPalette();
 
-    /* pass A: sunlight, foliage shadow and surface waves for every cell */
+    var P0 = performance.now(), P1, P2, P3;
+    /* pass A: sunlight, foliage shadow, surface waves and the caustic light. The sun and shadow fields are smooth, so they are
+       worked out on every second cell each way; the caustic network is too when the characters are tiny. Ripples need every cell. */
+    var CS = UK >= 1.4 ? 2 : 1, di, dj, i2, j2, id2, ux, uy, ox, oy, sv, fv, lat, latC;
+    var zi = clamp(0.74 / tune.zoom, 0.7, 1.7), sparkK = clamp(tune.sparkle, 0, 1.5);
+    shd.fill(0); fishA.fill(0); covered.fill(0);
     for (j = 0; j < rows; j++) for (i = 0; i < cols; i++) {
-      idx = j * cols + i; x = i + 0.5; y = (j + 0.5) * ar; nx = x / WW; ny = y / HH;
-      /* sun patch */
-      al = x * SDX + y * SDY; ac = x * SNX + y * SNY - sunC;
-      hw = U * (0.12 + 0.15 * clamp(al / U, 0, 1.6));
-      band = 1 - sstep(hw * 0.30, hw, abs(ac));
-      fall = exp(-Math.max(al, 0) / (1.25 * U)) * sstep(-0.02 * U, 0.14 * U, al);
-      dap = 0.58 + 0.60 * vnoise(x * 0.055 / UK + T * 0.030, y * 0.055 / UK - T * 0.022);
-      /* foliage outside the frame: leafy shadows that sway in the breeze, strongest toward the right and bottom edges */
-      q = 1 / (0.115 * U);
-      fx = x * q + sin(T * 0.37) * 0.22 + T * 0.012; fy = y * q + cos(T * 0.29) * 0.16;
-      wx = vnoise(fx * 0.8 + 3, fy * 0.8 + T * 0.05) - 0.5; wy = vnoise(fx * 0.8 + 9 - T * 0.04, fy * 0.8) - 0.5;
-      v = vnoise(fx + wx * 1.3, fy + wy * 1.3) * 0.62 + vnoise((fx + wx) * 2.4 + 7, (fy + wy) * 2.4) * 0.30
-          + vnoise((fx + wy) * 5.1, (fy + wx) * 5.1 + 3) * 0.12;
-      s = sstep(0.50, 0.64, v) * clamp(0.10 + 0.95 * sstep(0.30, 1.15, 0.72 * nx + 0.62 * ny), 0, 1);
-      folV[idx] = s * shK;
-      sunV[idx] = band * fall * dap * sunK * (1 - Math.min(1, folV[idx]) * 0.80);
-      /* surface waves: a quiet swell plus every live ripple */
+      idx = j * cols + i; x = i + 0.5; y = (j + 0.5) * ar;
+      lat = !((i | j) & 1);
+      if (lat) {
+        nx = x / WW; ny = y / HH;
+        /* sun patch */
+        al = x * SDX + y * SDY; ac = x * SNX + y * SNY - sunC;
+        hw = U * (0.12 + 0.15 * clamp(al / U, 0, 1.6));
+        band = 1 - sstep(hw * 0.30, hw, abs(ac));
+        fall = exp(-Math.max(al, 0) / (1.25 * U)) * sstep(-0.02 * U, 0.14 * U, al);
+        dap = 0.58 + 0.60 * vnoise(x * 0.055 / UK + T * 0.030, y * 0.055 / UK - T * 0.022);
+        /* foliage outside the frame: leafy shadows that sway in the breeze, strongest toward the right and bottom edges */
+        q = 1 / (0.115 * U);
+        fx = x * q + sin(T * 0.37) * 0.22 + T * 0.012; fy = y * q + cos(T * 0.29) * 0.16;
+        wx = vnoise(fx * 0.8 + 3, fy * 0.8 + T * 0.05) - 0.5; wy = vnoise(fx * 0.8 + 9 - T * 0.04, fy * 0.8) - 0.5;
+        v = vnoise(fx + wx * 1.3, fy + wy * 1.3) * 0.62 + vnoise((fx + wx) * 2.4 + 7, (fy + wy) * 2.4) * 0.30
+            + vnoise((fx + wy) * 5.1, (fy + wx) * 5.1 + 3) * 0.12;
+        s = sstep(0.50, 0.64, v) * clamp(0.10 + 0.95 * sstep(0.30, 1.15, 0.72 * nx + 0.62 * ny), 0, 1);
+        fv = s * shK;
+        sv = band * fall * dap * sunK * (1 - Math.min(1, fv) * 0.80);
+        for (dj = 0; dj < 2; dj++) for (di = 0; di < 2; di++) {
+          i2 = i + di; j2 = j + dj; if (i2 >= cols || j2 >= rows) continue;
+          id2 = j2 * cols + i2; sunV[id2] = sv; folV[id2] = fv;
+        }
+      }
+      /* surface waves: every live ripple */
       hh = 0; fx = 0; fy = 0;
       for (k = 0; k < ripples.length; k++) {
         rp = ripples[k]; age = T - rp.t0; dx = x - rp.x; dy = y - rp.y;
@@ -1030,9 +1044,24 @@
         fx += dh * dx / r; fy += dh * dy / r;
       }
       hgt[idx] = hh; gxA[idx] = fx; gyA[idx] = fy;
-      shd[idx] = 0; fishA[idx] = 0; covered[idx] = 0;
+      /* look through the surface: the ripples bend the view of what lies below; caustics and glints ride on that */
+      ux = x / UK; uy = y / UK;
+      ox = fx * 14 * UK * UK + UK * (0.9 * sin(uy * 0.29 + T * 0.9) + 0.4 * sin(uy * 0.11 - T * 0.5));
+      oy = fy * 7 * UK * UK + UK * 0.5 * cos(ux * 0.25 - T * 0.8);
+      oxA[idx] = ox; oyA[idx] = oy;
+      latC = CS === 1 || lat;
+      if (latC) {
+        cauA[idx] = caustic((ux + ox * 1.6 / UK) * zi, (uy + oy * 1.6 / UK) * zi, T);
+        glA[idx] = sin(ux * 0.95 + T * 1.7 + sin(uy * 0.55)) * sin(uy * 0.8 - T * 1.3 + sin(ux * 0.5));
+        if (CS > 1) {
+          for (dj = 0; dj < 2; dj++) for (di = 0; di < 2; di++) {
+            i2 = i + di; j2 = j + dj; if ((!di && !dj) || i2 >= cols || j2 >= rows) continue;
+            id2 = j2 * cols + i2; cauA[id2] = cauA[idx]; glA[id2] = glA[idx];
+          }
+        }
+      }
     }
-
+    P1 = performance.now();
     /* leaf, flower and koi shadows go into the shade buffer; koi and surface plants get painted */
     for (k = 0; k < leaves.length; k++) leafShadow(leaves[k]);
     for (k = 0; k < flowers.length; k++) flowerShadow(flowers[k]);
@@ -1041,18 +1070,16 @@
     for (k = 0; k < leaves.length; k++) drawLeaf(leaves[k]);
     for (k = 0; k < flowers.length; k++) drawFlower(flowers[k]);
 
+    P2 = performance.now();
     /* pass B: the water, cell by cell */
     var tint = C.tint, silt = C.silt, peb = C.pebble, sn = C.sun, cs = C.caus, amb = C.amb;
-    var zi = clamp(0.74 / tune.zoom, 0.7, 1.7), ux, uy, sparkK = clamp(tune.sparkle, 0, 1.5);
-    var rr, gg, bb, bed, sd, light, cau, gm, L, ch, a, haze, ox, oy, bi, bx, by, glint, hsw, nxg, nyg, ang2, rcrest, sparkle;
+    var rr, gg, bb, bed, sd, light, cau, gm, L, ch, a, haze, bi, bx, by, glint, hsw, nxg, nyg, ang2, rcrest, sparkle;
     for (j = 0; j < rows; j++) for (i = 0; i < cols; i++) {
       idx = j * cols + i;
       if (covered[idx]) continue;
       x = i + 0.5; y = (j + 0.5) * ar;
       /* look through the surface: the ripples bend the view of what lies below */
-      ux = x / UK; uy = y / UK;
-      ox = gxA[idx] * 14 * UK * UK + UK * (0.9 * sin(uy * 0.29 + T * 0.9) + 0.4 * sin(uy * 0.11 - T * 0.5));
-      oy = gyA[idx] * 7 * UK * UK + UK * 0.5 * cos(ux * 0.25 - T * 0.8);
+      ox = oxA[idx]; oy = oyA[idx];
       bx = clamp(Math.round(i + ox), 0, cols - 1); by = clamp(Math.round(j + oy / ar), 0, rows - 1);
       bi = by * cols + bx;
       bed = bedTex[bi];
@@ -1071,13 +1098,13 @@
       rr *= 1 - hsw; gg *= 1 - hsw; bb *= 1 - hsw * 0.9;
       v = 1 - 0.30 * pow(Math.max(abs(x / WW - 0.5), abs(y / HH - 0.5)) * 2, 2.4); rr *= v; gg *= v; bb *= v;
       /* light: ambient + the sun patch + the dancing caustic network */
-      cau = caustic((ux + ox * 1.6 / UK) * zi, (uy + oy * 1.6 / UK) * zi, T);
+      cau = cauA[idx];
       light = amb * (1 - folV[idx] * 0.7) + sunV[idx] * 1.45;
       rr = rr * (0.55 + light * 0.95) + sn[0] * sunV[idx] * 0.38 + cs[0] * cau * (0.03 + 0.42 * sunV[idx] * (0.35 + 0.65 * sparkK)) * (1 - hsw * 0.5);
       gg = gg * (0.55 + light * 0.95) + sn[1] * sunV[idx] * 0.34 + cs[1] * cau * (0.03 + 0.42 * sunV[idx] * (0.35 + 0.65 * sparkK)) * (1 - hsw * 0.5);
       bb = bb * (0.55 + light * 0.95) + sn[2] * sunV[idx] * 0.22 + cs[2] * cau * (0.03 + 0.42 * sunV[idx] * (0.35 + 0.65 * sparkK)) * (1 - hsw * 0.5);
       /* glittering highlights on the surface, only where the sun falls */
-      glint = sin(ux * 0.95 + T * 1.7 + sin(uy * 0.55)) * sin(uy * 0.8 - T * 1.3 + sin(ux * 0.5));
+      glint = glA[idx];
       glint = sstep(0.90, 0.995, glint) * (sunV[idx] * 1.1 + gxA[idx] * gxA[idx] * UK * UK * 0.3) * sparkK;
       if (glint > 0.08) { rr += 120 * glint; gg += 115 * glint; bb += 95 * glint; }
       /* the character: a ramp of water textures, stones glimmer through, fish keep their own glyphs */
@@ -1112,6 +1139,7 @@
       outR[idx] = rr; outG[idx] = gg; outB[idx] = bb; chr[idx] = ch;
     }
 
+    P3 = performance.now(); window.__prof = { A: P1 - P0, objects: P2 - P1, B: P3 - P2 };
     /* things drifting in the water: pollen and fluff carried by a faint current */
     for (k = 0; k < specks.length; k++) {
       s = specks[k];
@@ -1164,18 +1192,70 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = tileSmooth;
     ctx.drawImage(tileEl, 0, 0, W, H);
-    ctx.font = fs + 'px ' + MONO;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    var last = '', st, dd;
-    for (j = 0; j < rows; j++) for (i = 0; i < cols; i++) {
-      idx = j * cols + i; ch = chr[idx];
-      if (ch === ' ' || ch === undefined) continue;
-      dd = abs(glyR[idx] - outR[idx]) + abs(glyG[idx] - outG[idx]) + abs(glyB[idx] - outB[idx]);
-      if (dd < 20) continue;                                   // too faint to see: not worth drawing
-      st = css(glyR[idx], glyG[idx], glyB[idx]);
-      if (st !== last) { ctx.fillStyle = st; last = st; }
-      ctx.fillText(ch, (i + 0.5) * cw, (j + 0.54) * chh);
+    drawGlyphs();
+  }
+
+  /* The characters are copied straight into a pixel buffer from small pre-drawn masks, instead of asking the browser to
+     typeset 20,000+ letters every frame. The cost then follows the size of the screen, not the number of characters. */
+  var gl = { layer: document.createElement('canvas'), lctx: null, img: null, buf: null, ls: 1, lw: 0, lh: 0, gw: 0, gh: 0, masks: {}, key: '', gc: document.createElement('canvas'), gctx: null, font: '' };
+  function glyphSetup() {
+    gl.ls = clamp(Math.min(dpr, 1.5, sqrt(4.8e6 / (W * H))), 0.6, 1.5);
+    gl.lw = Math.max(1, Math.round(W * gl.ls)); gl.lh = Math.max(1, Math.round(H * gl.ls));
+    gl.gw = Math.ceil(cw * gl.ls) + 1; gl.gh = Math.ceil(chh * gl.ls) + 1;
+    gl.layer.width = gl.lw; gl.layer.height = gl.lh;
+    gl.lctx = gl.layer.getContext('2d');
+    gl.img = gl.lctx.createImageData(gl.lw, gl.lh);
+    gl.buf = new Uint32Array(gl.img.data.buffer);
+    gl.gc.width = gl.gw; gl.gc.height = gl.gh;
+    gl.gctx = gl.gc.getContext('2d', { willReadFrequently: true });
+    gl.font = Math.round(chh * gl.ls * 0.93) + 'px ' + MONO;
+    gl.masks = {};
+    gl.key = cols + 'x' + rows + 'x' + W + 'x' + H + 'x' + dpr;
+  }
+  function maskOf(ch) {
+    var m = gl.masks[ch], d, k, g = gl.gctx;
+    if (m) return m;
+    g.clearRect(0, 0, gl.gw, gl.gh);
+    g.font = gl.font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+    g.fillText(ch, gl.gw / 2, gl.gh / 2 + chh * gl.ls * 0.04);
+    d = g.getImageData(0, 0, gl.gw, gl.gh).data;
+    m = new Uint8Array(gl.gw * gl.gh);
+    for (k = 0; k < m.length; k++) m[k] = d[k * 4 + 3];
+    gl.masks[ch] = m;
+    return m;
+  }
+  function drawGlyphs() {
+    var i, j, idx, ch, dd, m, x0, y0, gx, gy, a, row, mrow, col, r, g, b, ls, lw = gl.lw, lh = gl.lh, gw = gl.gw, gh = gl.gh, buf, xe;
+    if (gl.key !== cols + 'x' + rows + 'x' + W + 'x' + H + 'x' + dpr) glyphSetup();
+    buf = gl.buf; ls = gl.ls;
+    buf.fill(0);
+    for (j = 0; j < rows; j++) {
+      y0 = Math.round(j * chh * ls);
+      for (i = 0; i < cols; i++) {
+        idx = j * cols + i; ch = chr[idx];
+        if (ch === ' ' || ch === undefined) continue;
+        dd = abs(glyR[idx] - outR[idx]) + abs(glyG[idx] - outG[idx]) + abs(glyB[idx] - outB[idx]);
+        if (dd < 20) continue;                                 // too faint to see: not worth drawing
+        r = glyR[idx]; g = glyG[idx]; b = glyB[idx];
+        r = r < 0 ? 0 : r > 255 ? 255 : r | 0; g = g < 0 ? 0 : g > 255 ? 255 : g | 0; b = b < 0 ? 0 : b > 255 ? 255 : b | 0;
+        col = (b << 16) | (g << 8) | r;
+        m = maskOf(ch);
+        x0 = Math.round(i * cw * ls);
+        xe = Math.min(gw, lw - x0);
+        for (gy = 0; gy < gh; gy++) {
+          if (y0 + gy >= lh) break;
+          row = (y0 + gy) * lw + x0; mrow = gy * gw;
+          for (gx = 0; gx < xe; gx++) {
+            a = m[mrow + gx];
+            if (a) buf[row + gx] = (a << 24) | col;
+          }
+        }
+      }
     }
+    gl.lctx.putImageData(gl.img, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(gl.layer, 0, 0, W, H);
   }
 
   var lastTs = 0, acc = 0, FRAME = 1 / 30, reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1198,7 +1278,7 @@
     if (slowFrames > 45 && quality > 0.56 && !QS.get('detail') && tune.detail === TUNE_DEFAULT.detail) { quality *= 0.86; slowFrames = 0; setup(); }
   }
   /* for test stills: ?skip=40 lets the pond run 40 seconds before the first picture */
-  window.__pond = { bench: function () { var a, b, k; for (k = 0; k < 6; k++) { renderFrame(); paint(); } a = performance.now(); for (k = 0; k < 10; k++) renderFrame(); b = performance.now(); for (k = 0; k < 10; k++) paint(); return { render: (b - a) / 10, paint: (performance.now() - b) / 10 }; },
+  window.__pond = { bench: function () { window.__prof = null; var a, b, k; for (k = 0; k < 6; k++) { renderFrame(); paint(); } a = performance.now(); for (k = 0; k < 10; k++) renderFrame(); b = performance.now(); for (k = 0; k < 10; k++) paint(); return { render: (b - a) / 10, paint: (performance.now() - b) / 10 }; },
                      step: function (sec) { var n = Math.round(sec * 30), k; for (k = 0; k < n; k++) simulate(1 / 30); nt = night = nightTarget; renderFrame(); paint(); },
                     set: function (o) { var k; for (k in o) tune[k] = o[k]; }, info: function () { return { cols: cols, rows: rows, T: T }; } };
 
