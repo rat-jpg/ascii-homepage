@@ -13,7 +13,7 @@ One file (`index.html`), no dependencies, no images. It also works opened straig
 - day and night (buttons at the bottom, or press T). It starts in your system's light/dark setting.
 
 ## Controls
-- Gear (top right): time, sunlight, leaf shadows, ripples, number of koi, lotus bloom speed, zoom (how close the view feels), detail
+- Gear (top right): time, sunlight, leaf shadows, ripples, number of koi, lotus bloom speed, zoom (how close the view feels), character size (more characters across = finer detail, heavier to run)
 - Links: hover a tile and click "edit", or click "+" to add one. Keys 1-4 open them.
 - If the page feels slow on your computer it lowers its own detail automatically.
 
