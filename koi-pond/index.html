@@ -471,10 +471,11 @@
 
   /* ---------- the controls ---------- */
   var TUNE_KEY = 'koiPondTune', THEME_KEY = 'koiPondTheme';
-  var TUNE_DEFAULT = { speed: 1, sun: 1, shade: 1, ripples: 1, koi: 8, detail: 290, bloom: 1, zoom: 0.74 };
+  var TUNE_DEFAULT = { speed: 1, sun: 1, shade: 1, sparkle: 0.25, ripples: 1, koi: 8, detail: 290, bloom: 1, zoom: 0.74 };
   var CONTROLS = [
     { k: 'speed', label: 'Time', min: 0.2, max: 2, step: 0.05, ends: ['still', 'brisk'], fmt: function (v) { return '×' + v.toFixed(2); } },
     { k: 'sun', label: 'Sunlight', min: 0, max: 1.5, step: 0.05, fmt: function (v) { return v < 0.05 ? 'off' : Math.round(v * 100) + '%'; } },
+    { k: 'sparkle', label: 'Sparkle on the water', min: 0, max: 1.5, step: 0.05, ends: ['none', 'glittery'], fmt: function (v) { return v < 0.05 ? 'off' : Math.round(v * 100) + '%'; } },
     { k: 'shade', label: 'Leaf shadows', min: 0, max: 1.5, step: 0.05, fmt: function (v) { return v < 0.05 ? 'off' : Math.round(v * 100) + '%'; } },
     { k: 'ripples', label: 'Ripples', min: 0, max: 2, step: 0.1, ends: ['calm', 'busy'], fmt: function (v) { return v < 0.05 ? 'none' : '×' + v.toFixed(1); } },
     { k: 'koi', label: 'Koi', min: 3, max: 12, step: 1, fmt: function (v) { return String(v); } },
@@ -979,7 +980,7 @@
   }
 
   /* ---------- one frame of the pond ---------- */
-  var WRAMP = [' ', '.', '.', '·', ',', ':', ';', '~', '-', '=', '≈', '+', '*'];
+  var WRAMP = [' ', '.', '.', '·', ',', ':', ';', '~', '-', '~', '=', '≈', '≈'];
   var RCH = ['-', '/', '|', '\\'];
   function caustic(x, y, t) {
     var a = sin(x * 0.36 + sin(y * 0.29 + t * 0.55) * 1.9 + t * 0.4);
@@ -987,7 +988,7 @@
     var c = sin((x + y) * 0.21 + sin((x - y) * 0.25 + t * 0.3) * 2.1 + t * 0.5);
     var r = 1 - abs((a + b + c) * 0.42);
     r = r < 0 ? 0 : r;
-    return r * r * r * r;
+    return pow(r, 2.6);
   }
 
   function renderFrame() {
@@ -1042,7 +1043,7 @@
 
     /* pass B: the water, cell by cell */
     var tint = C.tint, silt = C.silt, peb = C.pebble, sn = C.sun, cs = C.caus, amb = C.amb;
-    var zi = clamp(0.74 / tune.zoom, 0.7, 1.7), ux, uy;
+    var zi = clamp(0.74 / tune.zoom, 0.7, 1.7), ux, uy, sparkK = clamp(tune.sparkle, 0, 1.5);
     var rr, gg, bb, bed, sd, light, cau, gm, L, ch, a, haze, ox, oy, bi, bx, by, glint, hsw, nxg, nyg, ang2, rcrest, sparkle;
     for (j = 0; j < rows; j++) for (i = 0; i < cols; i++) {
       idx = j * cols + i;
@@ -1071,14 +1072,14 @@
       v = 1 - 0.30 * pow(Math.max(abs(x / WW - 0.5), abs(y / HH - 0.5)) * 2, 2.4); rr *= v; gg *= v; bb *= v;
       /* light: ambient + the sun patch + the dancing caustic network */
       cau = caustic((ux + ox * 1.6 / UK) * zi, (uy + oy * 1.6 / UK) * zi, T);
-      light = amb * (1 - folV[idx] * 0.7) + sunV[idx] * 1.15;
-      rr = rr * (0.55 + light * 0.95) + sn[0] * sunV[idx] * 0.24 + cs[0] * cau * (0.04 + 0.42 * sunV[idx]) * (1 - hsw * 0.5);
-      gg = gg * (0.55 + light * 0.95) + sn[1] * sunV[idx] * 0.22 + cs[1] * cau * (0.04 + 0.42 * sunV[idx]) * (1 - hsw * 0.5);
-      bb = bb * (0.55 + light * 0.95) + sn[2] * sunV[idx] * 0.16 + cs[2] * cau * (0.04 + 0.42 * sunV[idx]) * (1 - hsw * 0.5);
+      light = amb * (1 - folV[idx] * 0.7) + sunV[idx] * 1.45;
+      rr = rr * (0.55 + light * 0.95) + sn[0] * sunV[idx] * 0.38 + cs[0] * cau * (0.03 + 0.42 * sunV[idx] * (0.35 + 0.65 * sparkK)) * (1 - hsw * 0.5);
+      gg = gg * (0.55 + light * 0.95) + sn[1] * sunV[idx] * 0.34 + cs[1] * cau * (0.03 + 0.42 * sunV[idx] * (0.35 + 0.65 * sparkK)) * (1 - hsw * 0.5);
+      bb = bb * (0.55 + light * 0.95) + sn[2] * sunV[idx] * 0.22 + cs[2] * cau * (0.03 + 0.42 * sunV[idx] * (0.35 + 0.65 * sparkK)) * (1 - hsw * 0.5);
       /* glittering highlights on the surface, only where the sun falls */
       glint = sin(ux * 0.95 + T * 1.7 + sin(uy * 0.55)) * sin(uy * 0.8 - T * 1.3 + sin(ux * 0.5));
-      glint = sstep(0.80, 0.97, glint) * (sunV[idx] * 1.4 + gxA[idx] * gxA[idx] * UK * UK * 0.4);
-      if (glint > 0.12) { rr += 210 * glint; gg += 200 * glint; bb += 170 * glint; }
+      glint = sstep(0.90, 0.995, glint) * (sunV[idx] * 1.1 + gxA[idx] * gxA[idx] * UK * UK * 0.3) * sparkK;
+      if (glint > 0.08) { rr += 120 * glint; gg += 115 * glint; bb += 95 * glint; }
       /* the character: a ramp of water textures, stones glimmer through, fish keep their own glyphs */
       L = (0.30 * rr + 0.59 * gg + 0.11 * bb) / 255;
       if (a > 0.5) {
@@ -1089,9 +1090,9 @@
         ch = WRAMP[k];
         if (a > 0 && fishCh[idx]) ch = fishCh[idx];
         if (bed > 0.74 && v < 0.6 && ch !== ' ') ch = (i + j) & 1 ? 'o' : '°';
-        if (cau > 0.62 && sunV[idx] > 0.3) ch = cau > 0.88 ? '*' : '+';
-        if (glint > 0.35) ch = glint > 0.7 ? '*' : "'";
-        glyR[idx] = rr * 1.42 + 8; glyG[idx] = gg * 1.40 + 12; glyB[idx] = bb * 1.34 + 14;
+        if (sparkK > 0.8 && cau > 0.7 && sunV[idx] > 0.3) ch = '+';
+        if (glint > 0.3) ch = '·';
+        hsw = 1 - 0.28 * Math.min(1, sunV[idx] * 2); glyR[idx] = rr * (1 + 0.42 * hsw) + 8; glyG[idx] = gg * (1 + 0.40 * hsw) + 12; glyB[idx] = bb * (1 + 0.34 * hsw) + 14;
         if (a > 0 && ch === fishCh[idx]) { glyR[idx] = rr * 1.3; glyG[idx] = gg * 1.3; glyB[idx] = bb * 1.25; }
       }
       /* ripple crests: line segments that follow the wave fronts, bright on the crest, dark in the trough */
